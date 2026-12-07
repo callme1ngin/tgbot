@@ -147,13 +147,13 @@ const FETCH_RETRIES = Number(process.env.FETCH_RETRIES || 2);
 const FETCH_RETRY_DELAY_MS = Number(process.env.FETCH_RETRY_DELAY_MS || 500);
 const IMAGE_LOAD_TIMEOUT_MS = Number(process.env.IMAGE_LOAD_TIMEOUT_MS || 5000);
 const IMAGE_RETRY_COUNT = Number(process.env.IMAGE_RETRY_COUNT || 1);
-// Второй кадр «страницы друга ПК» — та же страница целиком, но без нижних 7%: там подвал и пустое
+// Второй кадр «страницы друга ПК» — та же страница целиком, но без нижних 10%: там подвал и пустое
 // поле. Telegram не примет фото выше 10 000 px по стороне и тяжелее 10 МБ: такой кадр пропускается
 // с записью в лог, а не роняет отправку.
-const FULL_PAGE_CROP = Math.min(0.5, Math.max(0, Number(process.env.FULL_PAGE_CROP_PERCENT ?? 7) / 100));
+const FULL_PAGE_CROP = Math.min(0.5, Math.max(0, Number(process.env.FULL_PAGE_CROP_PERCENT ?? 10) / 100));
 const FULL_PAGE_MAX_HEIGHT = 10000;
 const FULL_PAGE_MAX_BYTES = 9.5 * 1024 * 1024;
-const SCREENSHOT_CACHE_VERSION = 'friend-crop-v46';const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
+const SCREENSHOT_CACHE_VERSION = 'friend-crop-v47';const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
 const PROJECT_ROOT = path.join(__dirname, '..');
 const FRIENDPAGE_EXAMPLE_PATH = path.join(PROJECT_ROOT, 'assets', 'friendpage_example.png');
 const SILENTLOGO_PATH = path.join(PROJECT_ROOT, 'assets', 'silentlogo.png');

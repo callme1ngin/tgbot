@@ -117,7 +117,7 @@ window.renderSteamFriend({
 ## Два кадра: 1280×720 и страница целиком
 
 Режим ПК отдаёт **два снимка одним сообщением**: обрезанный кадр 1280×720 и второй — вся страница
-**без нижних 7%** (подвал и пустое поле не нужны). Оба снимаются с одной страницы в одном проходе:
+**без нижних 10%** (подвал и пустое поле не нужны). Оба снимаются с одной страницы в одном проходе:
 `setContent` один, ожидание картинок одно.
 
 ```
@@ -131,7 +131,7 @@ processRequest(FRIEND) → screenshotModifiedHtml(..., { fullPage: true })
 ```js
 session.send('Page.captureScreenshot', {
   format: 'png',
-  clip: { x: 0, y: 0, width: 1280, height: Math.round(scrollHeight * 0.93), scale: 1 },
+  clip: { x: 0, y: 0, width: 1280, height: Math.round(scrollHeight * 0.90), scale: 1 },
   captureBeyondViewport: true
 });
 ```
@@ -141,7 +141,7 @@ session.send('Page.captureScreenshot', {
 `captureBeyondViewport` отдаёт ровно запрошенную область. Если сессия не поднялась — падаем на
 `fullPage: true` без среза.
 
-Процент среза задаётся `FULL_PAGE_CROP_PERCENT` (по умолчанию `7`), зажимается в 0–50.
+Процент среза задаётся `FULL_PAGE_CROP_PERCENT` (по умолчанию `10`), зажимается в 0–50.
 
 Отправка: `replyWithMediaGroup` из двух фото, затем отдельным сообщением подпись с кнопками.
 Альбом в Telegram не принимает `reply_markup`, поэтому кнопки физически не могут быть в нём.
