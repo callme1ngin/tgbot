@@ -153,7 +153,7 @@ const IMAGE_RETRY_COUNT = Number(process.env.IMAGE_RETRY_COUNT || 1);
 const FULL_PAGE_CROP = Math.min(0.5, Math.max(0, Number(process.env.FULL_PAGE_CROP_PERCENT ?? 10) / 100));
 const FULL_PAGE_MAX_HEIGHT = 10000;
 const FULL_PAGE_MAX_BYTES = 9.5 * 1024 * 1024;
-const SCREENSHOT_CACHE_VERSION = 'china-pair-v49';const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
+const SCREENSHOT_CACHE_VERSION = 'add-error-modal-v50';const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
 const PROJECT_ROOT = path.join(__dirname, '..');
 const FRIENDPAGE_EXAMPLE_PATH = path.join(PROJECT_ROOT, 'assets', 'friendpage_example.png');
 const SILENTLOGO_PATH = path.join(PROJECT_ROOT, 'assets', 'silentlogo.png');
@@ -162,8 +162,19 @@ const DOTA_FAKE_CODE_PATH = path.join(PROJECT_ROOT, 'assets', 'dota_fake_code.pn
 const RUNTIME_CACHE_DIR = path.join(PROJECT_ROOT, '.cache');
 const TRANSPARENT_PIXEL =
   'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
-const INVITE_BANNER_MODAL_OFFSET_PX = Number(process.env.INVITE_BANNER_MODAL_OFFSET_PX || 114);
-const ADD_FRIEND_ERROR_STYLE = `<style id="add_friend_error_bot_styles">.add_friend_error_modal{position:fixed;z-index:1000;outline:none;max-width:1071px;left:50%;top:calc(50% + var(--invite-banner-offset,0px));transform:translate(-50%,-50%);}</style>`;
+// Окно ошибки в духе настоящего Steam: затемнение на всю страницу и панель 480 px по центру.
+// Цвета сняты с оригинального «Add Friend»: панель темнее шапки страницы, шапка окна на тон светлее,
+// тело серым, кнопка — серый прямоугольник по тёмному.
+const ADD_FRIEND_ERROR_STYLE = `<style id="add_friend_error_bot_styles">
+.ae_overlay{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(0,0,0,.74)}
+.ae_modal{box-sizing:border-box;width:480px;max-width:100%;background:#1e2a38;border:1px solid #0b0f14;box-shadow:0 0 30px rgba(0,0,0,.55);color:#b8b6b4;font-family:"Motiva Sans",Arial,Helvetica,sans-serif;font-size:13px}
+.ae_head{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;background:#223143;border-bottom:1px solid #10171f}
+.ae_title{color:#e6e8ea;font-size:15px;font-weight:700}
+.ae_close{color:#9aa3ab;font-size:16px;line-height:1}
+.ae_body{padding:12px 16px 14px;font-size:11px;line-height:1.5}
+.ae_foot{display:flex;justify-content:flex-end;padding:10px 14px 12px;border-top:1px solid #10171f;background:#1b2531}
+.ae_ok{background:#3d4450;border:1px solid #0b0f14;color:#dfe1e3;font-size:12px;font-weight:700;padding:5px 20px}
+</style>`;
 const photoAssets = {
   friendpageExample: {
     path: FRIENDPAGE_EXAMPLE_PATH,
@@ -987,10 +998,14 @@ function injectInviteBanner(root, bannerFragment) {
   root.appendChild(nextBanner);
 }
 
-function buildAddFriendErrorDialog(profileName) {
-  const titleName = escapeHtml(profileName || 'Steam User');
-
-  return `<dialog class="newmodal add_friend_error_modal" data-panel="{&quot;onCancelButton&quot;:&quot;CModal.DismissActiveModal()&quot;}" open=""><div class="modal_top_bar"></div><div class="newmodal_header_border"><div class="newmodal_header"><div class="newmodal_close" data-panel="{&quot;focusable&quot;:true,&quot;clickOnActivate&quot;:true}"></div><div class="title_text">Add Friend - ${titleName}</div></div></div><div class="newmodal_content_border"><div class="newmodal_content" style="max-height: 803px;"><div>Couldn't send invitation. Please, try again later.</div><div class="newmodal_buttons" data-panel="{&quot;flow-children&quot;:&quot;row&quot;}"><div class="btn_grey_steamui btn_medium" data-panel="{&quot;autoFocus&quot;:true,&quot;focusable&quot;:true,&quot;clickOnActivate&quot;:true}"><span>OK</span></div></div></div></div></dialog>`;
+// Заголовок и текст — как на исходном экране Steam: «Add Friend» без ника, тело про блокировку.
+// Ник в окне не нужен, он и так стоит в шапке страницы.
+function buildAddFriendErrorDialog() {
+  return `<div class="ae_overlay"><div class="ae_modal" role="dialog" aria-label="Add Friend">`
+    + '<div class="ae_head"><div class="ae_title">Add Friend</div><div class="ae_close">✕</div></div>'
+    + '<div class="ae_body">Error adding Friend. Communication between you and this user has been blocked.</div>'
+    + '<div class="ae_foot"><div class="ae_ok">OK</div></div>'
+    + '</div></div>';
 }
 
 // Шапка «мы в аккаунте» для страниц ошибки добавления.
@@ -1036,8 +1051,16 @@ async function buildAddErrorHeader(ownPageData) {
 
   const doc = template.split('{{PROFILE_NAME}}').join(nick).split('{{AVATAR_URL}}').join(pic);
 
+  // На странице профиля активной стоит вкладка ника, а в окне ошибки добавления открыт Community —
+  // как на исходнике. Класс переставляем здесь, пока шапка ещё строка: внутри srcdoc по разметке
+  // уже не пройтись.
+  const headerDoc = doc
+    .split('menuitem supernav supernav_active username').join('menuitem supernav username')
+    .split('<a class="menuitem supernav" href="https://steamcommunity.com/"')
+    .join('<a class="menuitem supernav supernav_active" href="https://steamcommunity.com/"');
+
   // Внутри srcdoc экранируем разметку целиком: иначе последующие вставки по строке попадут внутрь.
-  const srcdoc = doc
+  const srcdoc = headerDoc
     .replace(/&/g, '&amp;')
     .replace(/"/g, '&quot;')
     .replace(/</g, '&lt;')
@@ -1049,7 +1072,6 @@ async function buildAddErrorHeader(ownPageData) {
 function injectAddFriendErrorContent(html, finalUrl, actionsFragment, inviteBannerFragment = '', headerHtml = '') {
   const htmlWithBase = ensureBaseHrefValue(html, finalUrl);
   const root = parse(htmlWithBase);
-  const profileName = getSteamProfileName(root, html);
   const currentActions = root.querySelector('.profile_header_actions');
   const nextActions = parse(actionsFragment).querySelector('.profile_header_actions');
 
@@ -1085,13 +1107,10 @@ function injectAddFriendErrorContent(html, finalUrl, actionsFragment, inviteBann
     result = result.replace(/<body([^>]*)>/i, (match) => `${match}`);
   }
 
-  const inviteBannerOffset = inviteBannerFragment ? INVITE_BANNER_MODAL_OFFSET_PX : 0;
   result = injectBeforeHeadEnd(result, ADD_FRIEND_ERROR_STYLE);
 
-  return injectBeforeBody(
-    result,
-    `<div style="--invite-banner-offset:${inviteBannerOffset}px">${buildAddFriendErrorDialog(profileName)}</div>`
-  );
+  // Затемнение и окно идут в конец body: так они накрывают и страницу, и шапку в iframe.
+  return injectBeforeBody(result, buildAddFriendErrorDialog());
 }
 
 function injectSteamChinaProfileCard(html, cardFragment) {

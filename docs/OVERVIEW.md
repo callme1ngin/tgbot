@@ -135,6 +135,29 @@ browser_error_chrome / browser_error_edge
 - кеш различает два варианта ключом `com: yes|no`;
 - на картинке с `.com` кнопки больше нет — предлагать уже показанное незачем.
 
+### Ошибка добавления: затемнение, окно и вкладка
+
+Профиль и френдлинк снимают живую страницу кита, поэтому «модалку» мы не рисуем поверх её CSS, а
+собираем сами — иначе стили страницы перебивают половинчатые правки:
+
+```
+.ae_overlay   fixed, inset:0, z-index 1000, rgba(0,0,0,.74)   ← затемнение поверх страницы и шапки
+.ae_modal     480 px по центру: шапка, тело, кнопка OK
+```
+
+Окно: заголовок `Add Friend` без ника, ✕ справа, тело 11 px одной строкой
+`Error adding Friend. Communication between you and this user has been blocked.`, OK справа внизу.
+Цвета — тёмная панель `#1e2a38`, шапка `#223143`, тело `#b8b6b4`.
+
+Вкладка. Шапка в iframe — это верхние 104 px страницы друга, где активна вкладка ника (это профиль).
+В окне ошибки добавления открыт Community, поэтому в `buildAddErrorHeader` класс `supernav_active`
+снимается с `.menuitem.username` и вешается на ссылку `steamcommunity.com`, пока шапка ещё строка —
+внутри `srcdoc` по разметке уже не пройтись.
+
+Затемнение одинаково для обоих режимов; баннер приглашения во френдлинке остаётся на странице и просто
+уходит под затемнение. Прежнее смещение окна под баннер (`INVITE_BANNER_MODAL_OFFSET_PX`) больше не
+нужно и удалено.
+
 ## 8. Данные на диске
 
 | файл | в git | что внутри |
@@ -162,7 +185,7 @@ browser_error_chrome / browser_error_edge
 капча      CAPTCHA_MAX_WRONG, CAPTCHA_COOLDOWN_MS, CAPTCHA_BYPASS_IDS, CAPTCHA_FILE
 доступ     ADMIN_IDS, ACCESS_DATA_DIR, PROMO_MAX_USES, PROMO_CODE_MAX
 шрифты     CS2_FONT_PATH, BROWSER_ERROR_FONT_PATH, BROWSER_ERROR_FONT_BOLD_PATH
-служебное  UI_FILE, DATA_DIR, SKIP_MAIN, INVITE_BANNER_MODAL_OFFSET_PX
+служебное  UI_FILE, DATA_DIR, SKIP_MAIN
 ```
 
 `ADMIN_IDS` — единственный способ получить первую админку: промокодов ещё нет, а роль из окружения
