@@ -153,7 +153,7 @@ const IMAGE_RETRY_COUNT = Number(process.env.IMAGE_RETRY_COUNT || 1);
 const FULL_PAGE_CROP = Math.min(0.5, Math.max(0, Number(process.env.FULL_PAGE_CROP_PERCENT ?? 10) / 100));
 const FULL_PAGE_MAX_HEIGHT = 10000;
 const FULL_PAGE_MAX_BYTES = 9.5 * 1024 * 1024;
-const SCREENSHOT_CACHE_VERSION = 'add-error-pixels-v54';const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
+const SCREENSHOT_CACHE_VERSION = 'add-error-columns-v55';const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
 const PROJECT_ROOT = path.join(__dirname, '..');
 const FRIENDPAGE_EXAMPLE_PATH = path.join(PROJECT_ROOT, 'assets', 'friendpage_example.png');
 const SILENTLOGO_PATH = path.join(PROJECT_ROOT, 'assets', 'silentlogo.png');
@@ -1331,11 +1331,16 @@ function pngAverage(buffer) {
   let r = 0;
   let g = 0;
   let bl = 0;
+  const cols = new Array(width).fill(0);
 
-  for (let i = 0; i < pixels.length; i += channels) {
-    r += pixels[i];
-    g += pixels[i + 1];
-    bl += pixels[i + 2];
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = y * stride + x * channels;
+      r += pixels[i];
+      g += pixels[i + 1];
+      bl += pixels[i + 2];
+      cols[x] += (pixels[i] + pixels[i + 1] + pixels[i + 2]) / 3;
+    }
   }
 
   const total = pixels.length / channels || 1;
@@ -1343,7 +1348,9 @@ function pngAverage(buffer) {
   return {
     w: width,
     h: height,
-    rgb: [Math.round(r / total), Math.round(g / total), Math.round(bl / total)]
+    rgb: [Math.round(r / total), Math.round(g / total), Math.round(bl / total)],
+    // Средняя яркость каждой колонки: по ней видно, в каком столбце пикселей полоса.
+    cols: cols.map((sum) => Math.round(sum / (height || 1)))
   };
 }
 
@@ -1457,16 +1464,23 @@ async function screenshotModifiedHtml(html, viewport = DEFAULT_SCREENSHOT_VIEWPO
     if (modalBox) {
       console.log('add-error modal:', JSON.stringify(modalBox));
 
-      // Цвет полосы сбоку окна: несколько пикселей наружу, на всю высоту окна.
+      // Цвет полосы сбоку окна: берём полосу по обе стороны от правого края — полоса может лежать
+      // и внутри окна, и снаружи.
       try {
         const clip = {
-          x: Math.round(modalBox.right),
+          x: Math.max(0, Math.round(modalBox.right) - 24),
           y: Math.round(modalBox.top),
-          width: 14,
+          width: 48,
           height: Math.round(modalBox.h)
         };
         const shot = await page.screenshot({ type: 'png', clip });
-        console.log('add-error strip:', JSON.stringify({ clip, avg: pngAverage(shot) }));
+        const probe = pngAverage(shot);
+
+        console.log('add-error strip:', JSON.stringify({
+          clip,
+          edgeColumn: Math.round(modalBox.right) - clip.x,
+          avg: probe && { rgb: probe.rgb, cols: probe.cols }
+        }));
       } catch (error) {
         console.warn('add-error strip probe failed:', error.message);
       }
