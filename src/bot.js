@@ -153,7 +153,7 @@ const IMAGE_RETRY_COUNT = Number(process.env.IMAGE_RETRY_COUNT || 1);
 const FULL_PAGE_CROP = Math.min(0.5, Math.max(0, Number(process.env.FULL_PAGE_CROP_PERCENT ?? 10) / 100));
 const FULL_PAGE_MAX_HEIGHT = 10000;
 const FULL_PAGE_MAX_BYTES = 9.5 * 1024 * 1024;
-const SCREENSHOT_CACHE_VERSION = 'browser-com-v48';const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
+const SCREENSHOT_CACHE_VERSION = 'china-pair-v49';const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
 const PROJECT_ROOT = path.join(__dirname, '..');
 const FRIENDPAGE_EXAMPLE_PATH = path.join(PROJECT_ROOT, 'assets', 'friendpage_example.png');
 const SILENTLOGO_PATH = path.join(PROJECT_ROOT, 'assets', 'silentlogo.png');
@@ -1486,9 +1486,11 @@ async function processRequest(url, templateName, options = {}) {
     return { imageBuffer, pageData };
   }
 
-  // Второй кадр нужен только «Странице друга» в режиме ПК: телефон снимает рамку, QR, notice и
-  // add-error — фиксированные картинки, «полной страницы» у них не существует.
-  const wantsFullPage = templateName === config.TEMPLATES.FRIEND;
+  // Второй кадр нужен «Странице друга» в режиме ПК и Steam China: они снимают живую страницу Steam,
+  // у которой есть низ. Телефон снимает рамку, QR, notice и add-error — фиксированные картинки,
+  // «полной страницы» у них не существует.
+  const wantsFullPage =
+    templateName === config.TEMPLATES.FRIEND || templateName === config.TEMPLATES.STEAM_CHINA;
 
   const screenshot = await screenshotModifiedHtml(
     finalHtml,
@@ -1548,9 +1550,12 @@ async function processFriendCodeRequest(pageData, friendCodeInput, templateName 
   }
 
   // Код друга добавляется на ту же страницу, поэтому второй кадр нужен и здесь: иначе после
-  // «Добавить код друга» полная страница пропадала бы.
+  // «Добавить код друга» полная страница пропадала бы. Steam China — та же страница друга.
+  const pairTemplate =
+    templateName === config.TEMPLATES.FRIEND || templateName === config.TEMPLATES.STEAM_CHINA;
+
   const screenshot = await screenshotModifiedHtml(finalHtml, FRIEND_SCREENSHOT_VIEWPORT, {
-    fullPage: templateName === config.TEMPLATES.FRIEND
+    fullPage: pairTemplate
   });
   const result = {
     imageBuffer: screenshot.imageBuffer,
