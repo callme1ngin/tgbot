@@ -66,7 +66,7 @@
     user_pic: "https://example.com/avatar.jpg",
     friend_code: "123456789",
     invite_link: "https://s.team/p/xxxx-yyyy",
-    own_code: "11016760945",
+    own_code: "595321095",
   profile_name: ""
   });
 
@@ -77,7 +77,7 @@ const TEMPLATE_DATA = {
   user_pic: "",
   friend_code: "",
   invite_link: "https://s.team/p/ccqp-vqcw/drcjvngw",
-  own_code: "11016760945",
+  own_code: "595321095",
   profile_name: ""
 };
 const $ = (id) => document.getElementById(id);
@@ -103,7 +103,7 @@ function renderSteamFriend(data = {}) {
     nameEl.style.display = 'none';
     coverEl.style.display = 'none';
   }
-  const own = String(current.own_code ?? '11016760945');
+  const own = String(current.own_code ?? '595321095');
   const ownEl = $('own-code');
   ownEl.classList.remove('small','smaller');
   if (own.length > 12) ownEl.classList.add('smaller');
