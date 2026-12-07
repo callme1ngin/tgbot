@@ -153,7 +153,7 @@ const IMAGE_RETRY_COUNT = Number(process.env.IMAGE_RETRY_COUNT || 1);
 const FULL_PAGE_CROP = Math.min(0.5, Math.max(0, Number(process.env.FULL_PAGE_CROP_PERCENT ?? 10) / 100));
 const FULL_PAGE_MAX_HEIGHT = 10000;
 const FULL_PAGE_MAX_BYTES = 9.5 * 1024 * 1024;
-const SCREENSHOT_CACHE_VERSION = 'add-error-columns-v55';const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
+const SCREENSHOT_CACHE_VERSION = 'add-error-flat-v56';const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
 const PROJECT_ROOT = path.join(__dirname, '..');
 const FRIENDPAGE_EXAMPLE_PATH = path.join(PROJECT_ROOT, 'assets', 'friendpage_example.png');
 const SILENTLOGO_PATH = path.join(PROJECT_ROOT, 'assets', 'silentlogo.png');
@@ -166,10 +166,10 @@ const INVITE_BANNER_MODAL_OFFSET_PX = Number(process.env.INVITE_BANNER_MODAL_OFF
 // Затемнение на всю страницу. Окно — родное, из стилей страницы кита; трогаем только текст внутри.
 const ADD_FRIEND_ERROR_STYLE = `<style id="add_friend_error_bot_styles">
 .ae_dim{position:fixed;inset:0;z-index:999;background:rgba(0,0,0,.74)}
-.add_friend_error_modal{position:fixed;z-index:1000;outline:none;max-width:1071px;left:50%;top:calc(50% + var(--invite-banner-offset,0px));transform:translate(-50%,-50%);border:0!important;overflow:hidden!important}
+.add_friend_error_modal{position:fixed;z-index:1000;outline:none;max-width:1071px;left:50%;top:calc(50% + var(--invite-banner-offset,0px));transform:translate(-50%,-50%);border:0!important;overflow:hidden!important;clip-path:inset(0)}
+.add_friend_error_modal,.add_friend_error_modal *{border:0!important;box-shadow:none!important;outline:0!important;scrollbar-width:none;-ms-overflow-style:none}
 .add_friend_error_modal .newmodal_content{overflow:hidden!important;max-height:none!important}
 .add_friend_error_modal ::-webkit-scrollbar{width:0!important;height:0!important;display:none!important}
-.add_friend_error_modal *{scrollbar-width:none;-ms-overflow-style:none}
 </style>`;
 const photoAssets = {
   friendpageExample: {
@@ -1457,7 +1457,23 @@ async function screenshotModifiedHtml(html, viewport = DEFAULT_SCREENSHOT_VIEWPO
         } : null,
         atRightEdge: probe(Math.round(rect.right) - 3, midY),
         justOutside: probe(Math.round(rect.right) + 6, midY),
-        underDim
+        underDim,
+        leftoverStyles: (() => {
+          let shadows = 0;
+          let borders = 0;
+          for (const node of [modal, ...modal.querySelectorAll('*')]) {
+            const cs = getComputedStyle(node);
+            if (cs.boxShadow !== 'none') shadows++;
+            if (parseFloat(cs.borderTopWidth) > 0 || parseFloat(cs.borderRightWidth) > 0
+              || parseFloat(cs.borderBottomWidth) > 0 || parseFloat(cs.borderLeftWidth) > 0) borders++;
+          }
+          return { shadows, borders };
+        })(),
+        topBar: (() => {
+          const bar = modal.querySelector('.modal_top_bar');
+          const cs = getComputedStyle(bar);
+          return { height: Math.round(bar.getBoundingClientRect().height), hasBackground: cs.backgroundImage !== 'none' };
+        })()
       };
     });
 

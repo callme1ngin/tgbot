@@ -159,9 +159,10 @@ browser_error_chrome / browser_error_edge
 когда баннер есть, — как и раньше.
 
 Сбоку окна не должно быть светлой полосы. Её даёт либо скроллбар тела окна (`.newmodal_content`
-объявлен с `overflow:auto` и `max-height:803px`), либо рамка самого `<dialog>`. Поэтому в
-`ADD_FRIEND_ERROR_STYLE` у окна `overflow:hidden` и `border:0`, у тела — `overflow:hidden` и
-`max-height:none`, а скроллбары выключены и для `::-webkit-scrollbar`, и через `scrollbar-width`.
+объявлен с `overflow:auto` и `max-height:803px`), либо рамка самого `<dialog>`, либо тень со сдвигом —
+именно она рисует светлую линию по правому и нижнему краю. Поэтому у окна и всех его детей разом
+выключены `border`, `box-shadow` и `outline`, само окно обрезано `clip-path: inset(0)`, а скроллбары
+убраны и через `::-webkit-scrollbar`, и через `scrollbar-width`.
 
 Если полоса всё же видна, лог бота покажет её причину: при каждом рендере окна в stdout уходит строка
 `add-error modal: {...}` с шириной окна, рамкой, `overflow` и размерами тела (`clientWidth/scrollWidth`,
