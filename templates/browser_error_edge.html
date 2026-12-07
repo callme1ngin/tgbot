@@ -101,9 +101,11 @@
     cover(BAR.cover, BAR.bg);
     line(BAR, BAR.stripScheme ? url.replace(/^[a-z]+:[/]{2}/i, '') : url, BAR.cover[2] - (BAR.x - BAR.cover[0]) - 10);
 
-    // Тело: строка про опечатку в домене.
+    // Тело: строка про опечатку в домене. bodyHost приходит от бота, когда оператор нажал
+    // «Добавить .com»: тело показывает предлагаемый адрес, строка адреса остаётся настоящей.
+    const bodyHost = String((data && data.bodyHost) || '') || host;
     cover(BODY.cover, BODY.bg);
-    line(BODY, 'Check if there is a typo in ' + host + '.', BODY.cover[2] - (BODY.x - BODY.cover[0]) - 4);
+    line(BODY, 'Check if there is a typo in ' + bodyHost + '.', BODY.cover[2] - (BODY.x - BODY.cover[0]) - 4);
   }
 
   // Регистрирует присланный шрифт под именем Shot. Без него шаблон рисует системным.

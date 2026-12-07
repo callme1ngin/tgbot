@@ -153,7 +153,7 @@ const IMAGE_RETRY_COUNT = Number(process.env.IMAGE_RETRY_COUNT || 1);
 const FULL_PAGE_CROP = Math.min(0.5, Math.max(0, Number(process.env.FULL_PAGE_CROP_PERCENT ?? 10) / 100));
 const FULL_PAGE_MAX_HEIGHT = 10000;
 const FULL_PAGE_MAX_BYTES = 9.5 * 1024 * 1024;
-const SCREENSHOT_CACHE_VERSION = 'friend-crop-v47';const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
+const SCREENSHOT_CACHE_VERSION = 'browser-com-v48';const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
 const PROJECT_ROOT = path.join(__dirname, '..');
 const FRIENDPAGE_EXAMPLE_PATH = path.join(PROJECT_ROOT, 'assets', 'friendpage_example.png');
 const SILENTLOGO_PATH = path.join(PROJECT_ROOT, 'assets', 'silentlogo.png');
@@ -1787,9 +1787,27 @@ function isBrowserErrorTemplate(templateName) {
 
 // Ошибка браузера: два готовых фона (Chrome, Edge), поверх — только вкладка и адресная строка.
 // Ссылка идёт в адресную строку как есть, ник для вкладки читается из самой ссылки.
-async function processBrowserErrorRequest(url, templateName) {
+// Тело ошибки называет домен. Кнопка «Добавить .com» просит показать в теле предлагаемый адрес:
+// у Chrome и Edge это ровно то, что видит человек, когда промахнулся мимо домена.
+function browserBodyHost(url, withCom) {
+  if (!withCom) {
+    return '';
+  }
+
+  try {
+    const host = new URL(url).hostname;
+
+    return /\.com$/i.test(host) ? host : host + '.com';
+  } catch {
+    return '';
+  }
+}
+
+async function processBrowserErrorRequest(url, templateName, options = {}) {
+  const withCom = Boolean(options.com);
   const cacheKey = screenshotCache.generateKey(url, templateName, {
-    renderVersion: SCREENSHOT_CACHE_VERSION
+    renderVersion: SCREENSHOT_CACHE_VERSION,
+    com: withCom ? 'yes' : 'no'
   });
   const cached = screenshotCache.get(cacheKey);
 
@@ -1802,11 +1820,11 @@ async function processBrowserErrorRequest(url, templateName) {
   const fonts = await loadBrowserErrorFonts();
   const imageBuffer = await renderCanvasScreenshot({
     templateName,
-    payload: { url, nick, ...fonts }
+    payload: { url, nick, ...fonts, bodyHost: browserBodyHost(url, withCom) }
   });
 
   screenshotCache.set(cacheKey, imageBuffer);
-  console.log(`Screenshot created for ${templateName}: ${url}`);
+  console.log(`Screenshot created for ${templateName}: ${url}${withCom ? ' (+.com)' : ''}`);
 
   return imageBuffer;
 }
@@ -2653,11 +2671,17 @@ function friendVariantKeyboard() {
 }
 
 // Клавиатура результата: повторить тот же экран, вернуться в раздел, уйти в корень.
-function resultTemplateKeyboard(templateName, canAddFriendCode = false) {
+function resultTemplateKeyboard(templateName, canAddFriendCode = false, options = {}) {
   const rows = [];
 
   if (isFriendPageTemplate(templateName) && canAddFriendCode) {
     rows.push([b('➕ Добавить код друга', 'add_friend_code')]);
+  }
+
+  // Только у экрана ошибки браузера и только пока .com в теле ещё нет: иначе кнопка предлагает то,
+  // что уже показано.
+  if (isBrowserErrorTemplate(templateName) && !options.comAdded) {
+    rows.push([b('🌐 Добавить .com', 'browser_error_com')]);
   }
 
   rows.push([b('🔁 Ещё раз', 'again')]);
@@ -3727,6 +3751,61 @@ bot.action('browser_error', async (ctx) => {
 
 bot.action('browser_error_chrome', (ctx) => selectTemplate(ctx, config.TEMPLATES.ERROR_CHROME));
 bot.action('browser_error_edge', (ctx) => selectTemplate(ctx, config.TEMPLATES.ERROR_EDGE));
+
+// «Добавить .com» под результатом ошибки браузера: та же ссылка, тот же браузер, но тело называет
+// предлагаемый адрес — s.team.com вместо s.team. Строка адреса не меняется.
+bot.action('browser_error_com', async (ctx) => {
+  const state = getUserState(ctx);
+  await ctx.answerCbQuery();
+
+  const url = state.lastBrowserErrorUrl;
+
+  if (!isBrowserErrorTemplate(state.template) || !url) {
+    state.status = 'choosing_browser';
+    userState.set(ctx.from.id, state);
+
+    await replaceMenu(
+      ctx,
+      formatHintRaw('⚠️ Ошибка браузера', 'Сначала сделай скриншот ошибки браузера.'),
+      browserErrorKeyboard()
+    );
+    return;
+  }
+
+  let progressMessage;
+
+  try {
+    progressMessage = await sendProgressMessage(ctx, 'Добавляю .com…');
+
+    const taskId = `${ctx.from.id}_browser_com_${Date.now()}`;
+    const imageBuffer = await requestQueue.add(taskId, () =>
+      processBrowserErrorRequest(url, state.template, { com: true })
+    );
+
+    await deleteProgressMessage(ctx, progressMessage);
+
+    state.status = 'waiting_link';
+    state.lastBrowserErrorCom = true;
+    userState.set(ctx.from.id, state);
+
+    await sendResult(ctx, imageBuffer, {
+      label: screenTitle(state.template, state.addErrorMode),
+      keyboard: resultTemplateKeyboard(state.template, false, { comAdded: true })
+    });
+  } catch (error) {
+    console.error('Browser error .com request error:', error);
+    await deleteProgressMessage(ctx, progressMessage);
+
+    state.status = 'waiting_link';
+    userState.set(ctx.from.id, state);
+
+    await editMenu(
+      ctx,
+      formatStateHint(state, 'Не удалось собрать изображение. Отправь ссылку ещё раз.'),
+      errorKeyboard(state.template)
+    );
+  }
+});
 bot.action('template_friend', (ctx) => selectTemplate(ctx, config.TEMPLATES.FRIEND));
 bot.action('template_add_error', (ctx) => selectTemplate(ctx, config.TEMPLATES.ADD_ERROR));
 bot.action('template_steam_china', (ctx) => selectTemplate(ctx, config.TEMPLATES.STEAM_CHINA));
@@ -5170,6 +5249,10 @@ bot.on('text', async (ctx) => {
 
     state.status = 'waiting_link';
     state.lastFriendPageData = isFriendPageTemplate(state.template) ? pageData : null;
+    // «Добавить .com» на результате ошибки браузера перерисовывает ту же ссылку, поэтому адрес
+    // запоминается вместе с состоянием.
+    state.lastBrowserErrorUrl = isBrowserErrorTemplate(state.template) ? url : null;
+    state.lastBrowserErrorCom = false;
     userState.set(ctx.from.id, state);
 
     await sendResult(ctx, imageBuffer, {
