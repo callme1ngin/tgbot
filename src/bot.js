@@ -1386,100 +1386,105 @@ async function screenshotModifiedHtml(html, viewport = DEFAULT_SCREENSHOT_VIEWPO
       }
     }
 
-    // Диагностика окна ошибки добавления: если сбоку видна светлая полоса, эти строки в логе скажут,
-    // что именно стоит в этих пикселях — элемент и его предки.
-    const modalBox = await page.evaluate(() => {
-      const modal = document.querySelector('.add_friend_error_modal');
+    // Диагностика окна ошибки добавления. Полоса сбоку окна оказалась ореолом от пережатия фото, её
+    // лечит мягкий край окна; держим разбор под флагом, чтобы в обычной работе он не тратил скриншот
+    // и не шумел в логе. Включить: ADD_ERROR_DEBUG=1.
+    let modalBox = null;
 
-      if (!modal) {
-        return null;
-      }
+    if (process.env.ADD_ERROR_DEBUG === '1') {
+      modalBox = await page.evaluate(() => {
+        const modal = document.querySelector('.add_friend_error_modal');
 
-      const content = modal.querySelector('.newmodal_content');
-      const rect = modal.getBoundingClientRect();
-      const style = getComputedStyle(modal);
-
-      const probe = (x, y) => {
-        const el = document.elementFromPoint(x, y);
-
-        if (!el) {
+        if (!modal) {
           return null;
         }
 
-        const names = [];
-        let node = el;
+        const content = modal.querySelector('.newmodal_content');
+        const rect = modal.getBoundingClientRect();
+        const style = getComputedStyle(modal);
 
-        while (node && names.length < 5) {
-          const cls = typeof node.className === 'string' && node.className.trim() !== ''
-            ? '.' + node.className.trim().split(/\s+/).join('.')
-            : '';
-          names.push(node.tagName.toLowerCase() + cls);
-          node = node.parentElement;
+        const probe = (x, y) => {
+          const el = document.elementFromPoint(x, y);
+
+          if (!el) {
+            return null;
+          }
+
+          const names = [];
+          let node = el;
+
+          while (node && names.length < 5) {
+            const cls = typeof node.className === 'string' && node.className.trim() !== ''
+              ? '.' + node.className.trim().split(/\s+/).join('.')
+              : '';
+            names.push(node.tagName.toLowerCase() + cls);
+            node = node.parentElement;
+          }
+
+          const cs = getComputedStyle(el);
+
+          return {
+            chain: names.join(' < '),
+            bg: cs.backgroundColor,
+            bgImage: cs.backgroundImage === 'none' ? 'none' : cs.backgroundImage.slice(0, 80),
+            shadow: cs.boxShadow === 'none' ? 'none' : cs.boxShadow.slice(0, 80)
+          };
+        };
+
+        const midY = Math.round(rect.top + rect.height / 2);
+        const dim = document.querySelector('.ae_dim');
+
+        // Тот же пиксель, но без затемнения: так видно, что страница положила под окно.
+        const underDim = [];
+
+        if (dim) {
+          dim.style.display = 'none';
+
+          for (const dy of [8, Math.round(rect.height / 2), Math.round(rect.height) - 8]) {
+            underDim.push(probe(Math.round(rect.right) + 6, Math.round(rect.top) + dy));
+          }
+
+          dim.style.display = '';
         }
-
-        const cs = getComputedStyle(el);
 
         return {
-          chain: names.join(' < '),
-          bg: cs.backgroundColor,
-          bgImage: cs.backgroundImage === 'none' ? 'none' : cs.backgroundImage.slice(0, 80),
-          shadow: cs.boxShadow === 'none' ? 'none' : cs.boxShadow.slice(0, 80)
+          w: Math.round(rect.width),
+          h: Math.round(rect.height),
+          right: Math.round(rect.right),
+          top: Math.round(rect.top),
+          border: style.borderWidth,
+          overflow: style.overflow,
+          shadow: style.boxShadow === 'none' ? 'none' : style.boxShadow.slice(0, 80),
+          outline: style.outline === 'none' ? 'none' : style.outline.slice(0, 40),
+          filter: style.filter,
+          viewport: { inner: window.innerWidth, client: document.documentElement.clientWidth },
+          content: content ? {
+            cw: content.clientWidth, sw: content.scrollWidth,
+            ch: content.clientHeight, sh: content.scrollHeight,
+            overflowY: getComputedStyle(content).overflowY
+          } : null,
+          atRightEdge: probe(Math.round(rect.right) - 3, midY),
+          justOutside: probe(Math.round(rect.right) + 6, midY),
+          underDim,
+          leftoverStyles: (() => {
+            let shadows = 0;
+            let borders = 0;
+            for (const node of [modal, ...modal.querySelectorAll('*')]) {
+              const cs = getComputedStyle(node);
+              if (cs.boxShadow !== 'none') shadows++;
+              if (parseFloat(cs.borderTopWidth) > 0 || parseFloat(cs.borderRightWidth) > 0
+                || parseFloat(cs.borderBottomWidth) > 0 || parseFloat(cs.borderLeftWidth) > 0) borders++;
+            }
+            return { shadows, borders };
+          })(),
+          topBar: (() => {
+            const bar = modal.querySelector('.modal_top_bar');
+            const cs = getComputedStyle(bar);
+            return { height: Math.round(bar.getBoundingClientRect().height), hasBackground: cs.backgroundImage !== 'none' };
+          })()
         };
-      };
-
-      const midY = Math.round(rect.top + rect.height / 2);
-      const dim = document.querySelector('.ae_dim');
-
-      // Тот же пиксель, но без затемнения: так видно, что страница положила под окно.
-      const underDim = [];
-
-      if (dim) {
-        dim.style.display = 'none';
-
-        for (const dy of [8, Math.round(rect.height / 2), Math.round(rect.height) - 8]) {
-          underDim.push(probe(Math.round(rect.right) + 6, Math.round(rect.top) + dy));
-        }
-
-        dim.style.display = '';
-      }
-
-      return {
-        w: Math.round(rect.width),
-        h: Math.round(rect.height),
-        right: Math.round(rect.right),
-        top: Math.round(rect.top),
-        border: style.borderWidth,
-        overflow: style.overflow,
-        shadow: style.boxShadow === 'none' ? 'none' : style.boxShadow.slice(0, 80),
-        outline: style.outline === 'none' ? 'none' : style.outline.slice(0, 40),
-        filter: style.filter,
-        viewport: { inner: window.innerWidth, client: document.documentElement.clientWidth },
-        content: content ? {
-          cw: content.clientWidth, sw: content.scrollWidth,
-          ch: content.clientHeight, sh: content.scrollHeight,
-          overflowY: getComputedStyle(content).overflowY
-        } : null,
-        atRightEdge: probe(Math.round(rect.right) - 3, midY),
-        justOutside: probe(Math.round(rect.right) + 6, midY),
-        underDim,
-        leftoverStyles: (() => {
-          let shadows = 0;
-          let borders = 0;
-          for (const node of [modal, ...modal.querySelectorAll('*')]) {
-            const cs = getComputedStyle(node);
-            if (cs.boxShadow !== 'none') shadows++;
-            if (parseFloat(cs.borderTopWidth) > 0 || parseFloat(cs.borderRightWidth) > 0
-              || parseFloat(cs.borderBottomWidth) > 0 || parseFloat(cs.borderLeftWidth) > 0) borders++;
-          }
-          return { shadows, borders };
-        })(),
-        topBar: (() => {
-          const bar = modal.querySelector('.modal_top_bar');
-          const cs = getComputedStyle(bar);
-          return { height: Math.round(bar.getBoundingClientRect().height), hasBackground: cs.backgroundImage !== 'none' };
-        })()
-      };
-    });
+      });
+    }
 
     if (modalBox) {
       console.log('add-error modal:', JSON.stringify(modalBox));

@@ -164,10 +164,15 @@ browser_error_chrome / browser_error_edge
 выключены `border`, `box-shadow` и `outline`, само окно обрезано `clip-path: inset(0)`, а скроллбары
 убраны и через `::-webkit-scrollbar`, и через `scrollbar-width`.
 
-Если полоса всё же видна, лог бота покажет её причину: при каждом рендере окна в stdout уходит строка
-`add-error modal: {...}` с шириной окна, рамкой, `overflow` и размерами тела (`clientWidth/scrollWidth`,
-`clientHeight/scrollHeight`). Расхождение `scroll` больше `client` = переполнение, ненулевая рамка =
-рамка.
+Если полоса всё же видна, включи `ADD_ERROR_DEBUG=1` и сделай экран ещё раз: в stdout уйдут две
+строки. `add-error modal:` печатает ширину окна, рамку, `overflow`, размеры тела и `elementFromPoint`
+по обе стороны от правого края. `add-error strip:` — профиль по 48 колонкам (24 внутрь, 24 наружу) с
+яркостью каждой. Без флага ни скриншота, ни строк в логе не делается.
+
+Светлая полоса по правому и нижнему краю окна — не рамка и не скроллбар, а **ореол от пережатия
+фото**: граница панели и фона идёт ступенькой `46 → 7` за пиксель, и Telegram, пережимая фото,
+обводит такой перепад светлым. Лечится мягким тёмным свечением вокруг окна
+(`box-shadow: 0 0 26px 12px rgba(0,0,0,.78)`): на тёмном фоне его не видно, а перепад растягивается.
 
 ## 8. Данные на диске
 
@@ -196,7 +201,7 @@ browser_error_chrome / browser_error_edge
 капча      CAPTCHA_MAX_WRONG, CAPTCHA_COOLDOWN_MS, CAPTCHA_BYPASS_IDS, CAPTCHA_FILE
 доступ     ADMIN_IDS, ACCESS_DATA_DIR, PROMO_MAX_USES, PROMO_CODE_MAX
 шрифты     CS2_FONT_PATH, BROWSER_ERROR_FONT_PATH, BROWSER_ERROR_FONT_BOLD_PATH
-служебное  UI_FILE, DATA_DIR, SKIP_MAIN, INVITE_BANNER_MODAL_OFFSET_PX
+служебное  UI_FILE, DATA_DIR, SKIP_MAIN, INVITE_BANNER_MODAL_OFFSET_PX, ADD_ERROR_DEBUG
 ```
 
 `ADMIN_IDS` — единственный способ получить первую админку: промокодов ещё нет, а роль из окружения
