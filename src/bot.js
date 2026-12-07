@@ -153,7 +153,7 @@ const IMAGE_RETRY_COUNT = Number(process.env.IMAGE_RETRY_COUNT || 1);
 const FULL_PAGE_CROP = Math.min(0.5, Math.max(0, Number(process.env.FULL_PAGE_CROP_PERCENT ?? 10) / 100));
 const FULL_PAGE_MAX_HEIGHT = 10000;
 const FULL_PAGE_MAX_BYTES = 9.5 * 1024 * 1024;
-const SCREENSHOT_CACHE_VERSION = 'add-error-native-v51';const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
+const SCREENSHOT_CACHE_VERSION = 'add-error-no-strip-v52';const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
 const PROJECT_ROOT = path.join(__dirname, '..');
 const FRIENDPAGE_EXAMPLE_PATH = path.join(PROJECT_ROOT, 'assets', 'friendpage_example.png');
 const SILENTLOGO_PATH = path.join(PROJECT_ROOT, 'assets', 'silentlogo.png');
@@ -166,7 +166,10 @@ const INVITE_BANNER_MODAL_OFFSET_PX = Number(process.env.INVITE_BANNER_MODAL_OFF
 // Затемнение на всю страницу. Окно — родное, из стилей страницы кита; трогаем только текст внутри.
 const ADD_FRIEND_ERROR_STYLE = `<style id="add_friend_error_bot_styles">
 .ae_dim{position:fixed;inset:0;z-index:999;background:rgba(0,0,0,.74)}
-.add_friend_error_modal{position:fixed;z-index:1000;outline:none;max-width:1071px;left:50%;top:calc(50% + var(--invite-banner-offset,0px));transform:translate(-50%,-50%);}
+.add_friend_error_modal{position:fixed;z-index:1000;outline:none;max-width:1071px;left:50%;top:calc(50% + var(--invite-banner-offset,0px));transform:translate(-50%,-50%);border:0!important;overflow:hidden!important}
+.add_friend_error_modal .newmodal_content{overflow:hidden!important;max-height:none!important}
+.add_friend_error_modal ::-webkit-scrollbar{width:0!important;height:0!important;display:none!important}
+.add_friend_error_modal *{scrollbar-width:none;-ms-overflow-style:none}
 </style>`;
 const photoAssets = {
   friendpageExample: {
@@ -1279,6 +1282,36 @@ async function screenshotModifiedHtml(html, viewport = DEFAULT_SCREENSHOT_VIEWPO
       if (!retried) {
         break;
       }
+    }
+
+    // Диагностика окна ошибки добавления: если сбоку видна светлая полоса, эта строка в логе
+    // скажет, откуда она — переполнение тела окна или рамка самого окна.
+    const modalBox = await page.evaluate(() => {
+      const modal = document.querySelector('.add_friend_error_modal');
+
+      if (!modal) {
+        return null;
+      }
+
+      const content = modal.querySelector('.newmodal_content');
+      const rect = modal.getBoundingClientRect();
+      const style = getComputedStyle(modal);
+
+      return {
+        w: Math.round(rect.width),
+        h: Math.round(rect.height),
+        border: style.borderWidth,
+        overflow: style.overflow,
+        content: content ? {
+          cw: content.clientWidth, sw: content.scrollWidth,
+          ch: content.clientHeight, sh: content.scrollHeight,
+          overflowY: getComputedStyle(content).overflowY
+        } : null
+      };
+    });
+
+    if (modalBox) {
+      console.log('add-error modal:', JSON.stringify(modalBox));
     }
 
     const imageBuffer = await page.screenshot({

@@ -158,6 +158,16 @@ browser_error_chrome / browser_error_edge
 уходит под затемнение. Окно по-прежнему смещается вниз на `INVITE_BANNER_MODAL_OFFSET_PX` (114 px),
 когда баннер есть, — как и раньше.
 
+Сбоку окна не должно быть светлой полосы. Её даёт либо скроллбар тела окна (`.newmodal_content`
+объявлен с `overflow:auto` и `max-height:803px`), либо рамка самого `<dialog>`. Поэтому в
+`ADD_FRIEND_ERROR_STYLE` у окна `overflow:hidden` и `border:0`, у тела — `overflow:hidden` и
+`max-height:none`, а скроллбары выключены и для `::-webkit-scrollbar`, и через `scrollbar-width`.
+
+Если полоса всё же видна, лог бота покажет её причину: при каждом рендере окна в stdout уходит строка
+`add-error modal: {...}` с шириной окна, рамкой, `overflow` и размерами тела (`clientWidth/scrollWidth`,
+`clientHeight/scrollHeight`). Расхождение `scroll` больше `client` = переполнение, ненулевая рамка =
+рамка.
+
 ## 8. Данные на диске
 
 | файл | в git | что внутри |
