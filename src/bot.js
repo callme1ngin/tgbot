@@ -153,7 +153,7 @@ const IMAGE_RETRY_COUNT = Number(process.env.IMAGE_RETRY_COUNT || 1);
 const FULL_PAGE_CROP = Math.min(0.5, Math.max(0, Number(process.env.FULL_PAGE_CROP_PERCENT ?? 10) / 100));
 const FULL_PAGE_MAX_HEIGHT = 10000;
 const FULL_PAGE_MAX_BYTES = 9.5 * 1024 * 1024;
-const SCREENSHOT_CACHE_VERSION = 'add-error-no-strip-v52';const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
+const SCREENSHOT_CACHE_VERSION = 'add-error-probe-v53';const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
 const PROJECT_ROOT = path.join(__dirname, '..');
 const FRIENDPAGE_EXAMPLE_PATH = path.join(PROJECT_ROOT, 'assets', 'friendpage_example.png');
 const SILENTLOGO_PATH = path.join(PROJECT_ROOT, 'assets', 'silentlogo.png');
@@ -1284,8 +1284,8 @@ async function screenshotModifiedHtml(html, viewport = DEFAULT_SCREENSHOT_VIEWPO
       }
     }
 
-    // Диагностика окна ошибки добавления: если сбоку видна светлая полоса, эта строка в логе
-    // скажет, откуда она — переполнение тела окна или рамка самого окна.
+    // Диагностика окна ошибки добавления: если сбоку видна светлая полоса, эти строки в логе скажут,
+    // что именно стоит в этих пикселях — элемент и его предки.
     const modalBox = await page.evaluate(() => {
       const modal = document.querySelector('.add_friend_error_modal');
 
@@ -1297,16 +1297,50 @@ async function screenshotModifiedHtml(html, viewport = DEFAULT_SCREENSHOT_VIEWPO
       const rect = modal.getBoundingClientRect();
       const style = getComputedStyle(modal);
 
+      const probe = (x, y) => {
+        const el = document.elementFromPoint(x, y);
+
+        if (!el) {
+          return null;
+        }
+
+        const names = [];
+        let node = el;
+
+        while (node && names.length < 5) {
+          const cls = typeof node.className === 'string' && node.className.trim() !== ''
+            ? '.' + node.className.trim().split(/\s+/).join('.')
+            : '';
+          names.push(node.tagName.toLowerCase() + cls);
+          node = node.parentElement;
+        }
+
+        const cs = getComputedStyle(el);
+
+        return {
+          chain: names.join(' < '),
+          bg: cs.backgroundColor,
+          bgImage: cs.backgroundImage === 'none' ? 'none' : cs.backgroundImage.slice(0, 80),
+          shadow: cs.boxShadow === 'none' ? 'none' : cs.boxShadow.slice(0, 80)
+        };
+      };
+
+      const midY = Math.round(rect.top + rect.height / 2);
+
       return {
         w: Math.round(rect.width),
         h: Math.round(rect.height),
+        right: Math.round(rect.right),
         border: style.borderWidth,
         overflow: style.overflow,
+        viewport: { inner: window.innerWidth, client: document.documentElement.clientWidth },
         content: content ? {
           cw: content.clientWidth, sw: content.scrollWidth,
           ch: content.clientHeight, sh: content.scrollHeight,
           overflowY: getComputedStyle(content).overflowY
-        } : null
+        } : null,
+        atRightEdge: probe(Math.round(rect.right) - 3, midY),
+        justOutside: probe(Math.round(rect.right) + 6, midY)
       };
     });
 
