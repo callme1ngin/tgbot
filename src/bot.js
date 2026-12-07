@@ -153,7 +153,7 @@ const IMAGE_RETRY_COUNT = Number(process.env.IMAGE_RETRY_COUNT || 1);
 const FULL_PAGE_CROP = Math.min(0.5, Math.max(0, Number(process.env.FULL_PAGE_CROP_PERCENT ?? 10) / 100));
 const FULL_PAGE_MAX_HEIGHT = 10000;
 const FULL_PAGE_MAX_BYTES = 9.5 * 1024 * 1024;
-const SCREENSHOT_CACHE_VERSION = 'add-error-probe-v53';const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
+const SCREENSHOT_CACHE_VERSION = 'add-error-pixels-v54';const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
 const PROJECT_ROOT = path.join(__dirname, '..');
 const FRIENDPAGE_EXAMPLE_PATH = path.join(PROJECT_ROOT, 'assets', 'friendpage_example.png');
 const SILENTLOGO_PATH = path.join(PROJECT_ROOT, 'assets', 'silentlogo.png');
@@ -1256,6 +1256,97 @@ async function retryBrokenVisibleImages(page) {
   });
 }
 
+// Разбор PNG для диагностики: средний цвет области. Нужен только чтобы понять, что за полоса
+// рисуется сбоку окна ошибки добавления — своя она или страницы.
+function pngAverage(buffer) {
+  const zlib = require('zlib');
+  let pos = 8;
+  let width = 0;
+  let height = 0;
+  let bitDepth = 0;
+  let colorType = 0;
+  const chunks = [];
+
+  while (pos + 8 <= buffer.length) {
+    const length = buffer.readUInt32BE(pos);
+    const type = buffer.toString('ascii', pos + 4, pos + 8);
+    const data = buffer.slice(pos + 8, pos + 8 + length);
+
+    if (type === 'IHDR') {
+      width = data.readUInt32BE(0);
+      height = data.readUInt32BE(4);
+      bitDepth = data[8];
+      colorType = data[9];
+    } else if (type === 'IDAT') {
+      chunks.push(data);
+    } else if (type === 'IEND') {
+      break;
+    }
+
+    pos += 12 + length;
+  }
+
+  if (bitDepth !== 8 || (colorType !== 6 && colorType !== 2)) {
+    return null;
+  }
+
+  const channels = colorType === 6 ? 4 : 3;
+  const stride = width * channels;
+  const raw = zlib.inflateSync(Buffer.concat(chunks));
+  const pixels = Buffer.alloc(height * stride);
+  let offset = 0;
+
+  for (let y = 0; y < height; y++) {
+    const filter = raw[offset++];
+    const row = raw.slice(offset, offset + stride);
+    offset += stride;
+
+    const prev = y > 0 ? pixels.slice((y - 1) * stride, y * stride) : Buffer.alloc(stride);
+    const cur = pixels.slice(y * stride, (y + 1) * stride);
+
+    for (let x = 0; x < stride; x++) {
+      const a = x >= channels ? cur[x - channels] : 0;
+      const b = prev[x];
+      const c = x >= channels ? prev[x - channels] : 0;
+      let value = row[x];
+
+      if (filter === 1) {
+        value += a;
+      } else if (filter === 2) {
+        value += b;
+      } else if (filter === 3) {
+        value += (a + b) >> 1;
+      } else if (filter === 4) {
+        const p = a + b - c;
+        const pa = Math.abs(p - a);
+        const pb = Math.abs(p - b);
+        const pc = Math.abs(p - c);
+        value += pa <= pb && pa <= pc ? a : (pb <= pc ? b : c);
+      }
+
+      cur[x] = value & 0xff;
+    }
+  }
+
+  let r = 0;
+  let g = 0;
+  let bl = 0;
+
+  for (let i = 0; i < pixels.length; i += channels) {
+    r += pixels[i];
+    g += pixels[i + 1];
+    bl += pixels[i + 2];
+  }
+
+  const total = pixels.length / channels || 1;
+
+  return {
+    w: width,
+    h: height,
+    rgb: [Math.round(r / total), Math.round(g / total), Math.round(bl / total)]
+  };
+}
+
 async function screenshotModifiedHtml(html, viewport = DEFAULT_SCREENSHOT_VIEWPORT, options = {}) {
   const page = await browserPool.getPage();
 
@@ -1326,13 +1417,31 @@ async function screenshotModifiedHtml(html, viewport = DEFAULT_SCREENSHOT_VIEWPO
       };
 
       const midY = Math.round(rect.top + rect.height / 2);
+      const dim = document.querySelector('.ae_dim');
+
+      // Тот же пиксель, но без затемнения: так видно, что страница положила под окно.
+      const underDim = [];
+
+      if (dim) {
+        dim.style.display = 'none';
+
+        for (const dy of [8, Math.round(rect.height / 2), Math.round(rect.height) - 8]) {
+          underDim.push(probe(Math.round(rect.right) + 6, Math.round(rect.top) + dy));
+        }
+
+        dim.style.display = '';
+      }
 
       return {
         w: Math.round(rect.width),
         h: Math.round(rect.height),
         right: Math.round(rect.right),
+        top: Math.round(rect.top),
         border: style.borderWidth,
         overflow: style.overflow,
+        shadow: style.boxShadow === 'none' ? 'none' : style.boxShadow.slice(0, 80),
+        outline: style.outline === 'none' ? 'none' : style.outline.slice(0, 40),
+        filter: style.filter,
         viewport: { inner: window.innerWidth, client: document.documentElement.clientWidth },
         content: content ? {
           cw: content.clientWidth, sw: content.scrollWidth,
@@ -1340,12 +1449,27 @@ async function screenshotModifiedHtml(html, viewport = DEFAULT_SCREENSHOT_VIEWPO
           overflowY: getComputedStyle(content).overflowY
         } : null,
         atRightEdge: probe(Math.round(rect.right) - 3, midY),
-        justOutside: probe(Math.round(rect.right) + 6, midY)
+        justOutside: probe(Math.round(rect.right) + 6, midY),
+        underDim
       };
     });
 
     if (modalBox) {
       console.log('add-error modal:', JSON.stringify(modalBox));
+
+      // Цвет полосы сбоку окна: несколько пикселей наружу, на всю высоту окна.
+      try {
+        const clip = {
+          x: Math.round(modalBox.right),
+          y: Math.round(modalBox.top),
+          width: 14,
+          height: Math.round(modalBox.h)
+        };
+        const shot = await page.screenshot({ type: 'png', clip });
+        console.log('add-error strip:', JSON.stringify({ clip, avg: pngAverage(shot) }));
+      } catch (error) {
+        console.warn('add-error strip probe failed:', error.message);
+      }
     }
 
     const imageBuffer = await page.screenshot({
