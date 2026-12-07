@@ -147,7 +147,11 @@ const FETCH_RETRIES = Number(process.env.FETCH_RETRIES || 2);
 const FETCH_RETRY_DELAY_MS = Number(process.env.FETCH_RETRY_DELAY_MS || 500);
 const IMAGE_LOAD_TIMEOUT_MS = Number(process.env.IMAGE_LOAD_TIMEOUT_MS || 5000);
 const IMAGE_RETRY_COUNT = Number(process.env.IMAGE_RETRY_COUNT || 1);
-const SCREENSHOT_CACHE_VERSION = 'browser-error-v43';const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
+// Второй кадр «страницы друга ПК» — та же страница целиком. Telegram не примет фото выше 10 000 px
+// по стороне и тяжелее 10 МБ: такой кадр пропускается с записью в лог, а не роняет отправку.
+const FULL_PAGE_MAX_HEIGHT = 10000;
+const FULL_PAGE_MAX_BYTES = 9.5 * 1024 * 1024;
+const SCREENSHOT_CACHE_VERSION = 'friend-pair-v44';const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
 const PROJECT_ROOT = path.join(__dirname, '..');
 const FRIENDPAGE_EXAMPLE_PATH = path.join(PROJECT_ROOT, 'assets', 'friendpage_example.png');
 const SILENTLOGO_PATH = path.join(PROJECT_ROOT, 'assets', 'silentlogo.png');
@@ -1231,7 +1235,7 @@ async function retryBrokenVisibleImages(page) {
   });
 }
 
-async function screenshotModifiedHtml(html, viewport = DEFAULT_SCREENSHOT_VIEWPORT) {
+async function screenshotModifiedHtml(html, viewport = DEFAULT_SCREENSHOT_VIEWPORT, options = {}) {
   const page = await browserPool.getPage();
 
   try {
@@ -1264,8 +1268,29 @@ async function screenshotModifiedHtml(html, viewport = DEFAULT_SCREENSHOT_VIEWPO
       fullPage: false
     });
 
+    // Второй кадр снимается с этой же страницы: отдельный setContent стоил бы второй загрузки и
+    // второго ожидания картинок. Обрезанный кадр идёт первым — fullPage временно меняет вьюпорт.
+    let fullImageBuffer = null;
+
+    if (options.fullPage) {
+      const height = await page.evaluate(() => document.documentElement.scrollHeight);
+
+      if (height > FULL_PAGE_MAX_HEIGHT) {
+        console.warn(`full page is ${height}px tall, over the ${FULL_PAGE_MAX_HEIGHT}px Telegram limit: skipped`);
+      } else {
+        const buffer = await page.screenshot({ type: 'png', fullPage: true });
+
+        if (buffer.length > FULL_PAGE_MAX_BYTES) {
+          console.warn(`full page is ${(buffer.length / 1024 / 1024).toFixed(1)} MB, over the Telegram photo limit: skipped`);
+        } else {
+          fullImageBuffer = buffer;
+        }
+      }
+    }
+
     return {
       imageBuffer,
+      fullImageBuffer,
       hasBrokenImages: brokenImages.length > 0,
       brokenImages
     };
@@ -1433,11 +1458,20 @@ async function processRequest(url, templateName, options = {}) {
     return { imageBuffer, pageData };
   }
 
+  // Второй кадр нужен только «Странице друга» в режиме ПК: телефон снимает рамку, QR, notice и
+  // add-error — фиксированные картинки, «полной страницы» у них не существует.
+  const wantsFullPage = templateName === config.TEMPLATES.FRIEND;
+
   const screenshot = await screenshotModifiedHtml(
     finalHtml,
-    isFriendPage ? FRIEND_SCREENSHOT_VIEWPORT : DEFAULT_SCREENSHOT_VIEWPORT
+    isFriendPage ? FRIEND_SCREENSHOT_VIEWPORT : DEFAULT_SCREENSHOT_VIEWPORT,
+    { fullPage: wantsFullPage }
   );
-  const result = { imageBuffer: screenshot.imageBuffer, pageData };
+  const result = {
+    imageBuffer: screenshot.imageBuffer,
+    fullImageBuffer: screenshot.fullImageBuffer || null,
+    pageData
+  };
 
   if (screenshot.hasBrokenImages) {
     console.warn(`Screenshot has broken images, skip cache for ${templateName}: ${url}`, screenshot.brokenImages);
@@ -1463,10 +1497,10 @@ async function processFriendCodeRequest(pageData, friendCodeInput, templateName 
       renderVersion: SCREENSHOT_CACHE_VERSION
     }
   );
-  const cachedImage = screenshotCache.get(cacheKey);
+  const cached = screenshotCache.get(cacheKey);
 
-  if (cachedImage) {
-    return cachedImage;
+  if (cached) {
+    return cached;
   }
 
   const template = await loadTemplate(templateName);
@@ -1480,11 +1514,20 @@ async function processFriendCodeRequest(pageData, friendCodeInput, templateName 
   if (templateName === config.TEMPLATES.FRIEND_MOBILE) {
     const imageBuffer = await screenshotPhoneFriend(finalHtml, data);
 
-    screenshotCache.set(cacheKey, imageBuffer);
-    return imageBuffer;
+    const phoneResult = { imageBuffer, fullImageBuffer: null };
+    screenshotCache.set(cacheKey, phoneResult);
+    return phoneResult;
   }
 
-  const screenshot = await screenshotModifiedHtml(finalHtml, FRIEND_SCREENSHOT_VIEWPORT);
+  // Код друга добавляется на ту же страницу, поэтому второй кадр нужен и здесь: иначе после
+  // «Добавить код друга» полная страница пропадала бы.
+  const screenshot = await screenshotModifiedHtml(finalHtml, FRIEND_SCREENSHOT_VIEWPORT, {
+    fullPage: templateName === config.TEMPLATES.FRIEND
+  });
+  const result = {
+    imageBuffer: screenshot.imageBuffer,
+    fullImageBuffer: screenshot.fullImageBuffer || null
+  };
 
   if (screenshot.hasBrokenImages) {
     console.warn(
@@ -1492,10 +1535,10 @@ async function processFriendCodeRequest(pageData, friendCodeInput, templateName 
       screenshot.brokenImages
     );
   } else {
-    screenshotCache.set(cacheKey, screenshot.imageBuffer);
+    screenshotCache.set(cacheKey, result);
   }
 
-  return screenshot.imageBuffer;
+  return result;
 }
 
 function isCs2Template(templateName) {
@@ -2613,21 +2656,40 @@ async function saveMenuMessage(ctx, message) {
 
 async function deleteSavedMenu(ctx) {
   const state = getUserState(ctx);
+  const albumIds = Array.isArray(state.albumMessageIds) ? state.albumMessageIds : [];
 
-  if (!state.chatId || !state.menuMessageId) {
+  if (!state.chatId || (!state.menuMessageId && albumIds.length === 0)) {
     return;
   }
 
-  await ctx.telegram.deleteMessage(state.chatId, state.menuMessageId).catch(() => {});
+  if (state.menuMessageId) {
+    await ctx.telegram.deleteMessage(state.chatId, state.menuMessageId).catch(() => {});
+  }
+
+  await deleteAlbumMessages(ctx, state.chatId, albumIds);
+
   state.menuMessageId = null;
   state.menuMessageType = null;
   state.menuKind = null;
+  state.albumMessageIds = [];
   userState.set(ctx.from.id, state);
 }
 
 async function deleteMenuMessage(ctx, chatId, messageId) {
   if (chatId && messageId) {
     await ctx.telegram.deleteMessage(chatId, messageId).catch(() => {});
+  }
+}
+
+// Альбом — это несколько сообщений, у каждого свой id. Без этой уборки прошлая пара кадров оставалась
+// бы в чате после каждого нового рендера.
+async function deleteAlbumMessages(ctx, chatId, ids) {
+  if (!chatId || !Array.isArray(ids)) {
+    return;
+  }
+
+  for (const id of ids) {
+    await ctx.telegram.deleteMessage(chatId, id).catch(() => {});
   }
 }
 
@@ -2881,10 +2943,11 @@ async function replaceMenuWithPhoto(ctx, photoPath, caption, replyMarkup) {
 
 // Результат — одно сообщение: картинка с подписью и кнопками. Экран ожидания под ней больше не нужен,
 // поэтому он удаляется: в чате остаётся только то, что оператор заберёт.
-async function sendResult(ctx, imageBuffer, { label, status = '✅ Готово', keyboard }) {
+async function sendResult(ctx, imageBuffer, { label, status = '✅ Готово', keyboard, fullImageBuffer = null }) {
   const state = getUserState(ctx);
   const oldChatId = state.chatId;
   const oldMessageId = state.menuMessageId;
+  const oldAlbumIds = Array.isArray(state.albumMessageIds) ? state.albumMessageIds : [];
   const seconds = state.startedAt ? (Date.now() - state.startedAt) / 1000 : 0;
   const line = seconds > 0 ? `${status} · ${seconds.toFixed(1)} с` : status;
 
@@ -2892,16 +2955,56 @@ async function sendResult(ctx, imageBuffer, { label, status = '✅ Готово'
   state.menuKind = 'result';
   userState.set(ctx.from.id, state);
 
-  const message = await ctx.replyWithPhoto(
-    { source: imageBuffer },
-    {
-      caption: formatHintRaw(label, line),
-      parse_mode: 'HTML',
-      reply_markup: ui.decorateInline(keyboard)
+  const caption = formatHintRaw(label, line);
+  const replyMarkup = ui.decorateInline(keyboard);
+  let message;
+
+  if (fullImageBuffer) {
+    // Два кадра одним сообщением — альбом. У альбома не бывает reply_markup, поэтому подпись и
+    // кнопки идут отдельным сообщением сразу под ним; его и запоминаем как меню.
+    let album = null;
+
+    try {
+      album = await ctx.replyWithMediaGroup([
+        { type: 'photo', media: { source: imageBuffer } },
+        { type: 'photo', media: { source: fullImageBuffer } }
+      ]);
+    } catch (error) {
+      // Альбом может не пройти целиком (высота, вес, соотношение сторон). Тогда отдаём хотя бы
+      // обрезанный кадр: оператор не должен остаться без результата из-за второго снимка.
+      console.warn('album failed, sending the cropped shot alone:', error.description || error.message);
     }
-  );
+
+    if (album) {
+      state.albumMessageIds = album.map((item) => item.message_id);
+      userState.set(ctx.from.id, state);
+
+      message = await ctx.reply(caption, { parse_mode: 'HTML', reply_markup: replyMarkup });
+    } else {
+      message = await ctx.replyWithPhoto(
+        { source: imageBuffer },
+        { caption, parse_mode: 'HTML', reply_markup: replyMarkup }
+      );
+
+      state.albumMessageIds = [];
+      userState.set(ctx.from.id, state);
+    }
+  } else {
+    message = await ctx.replyWithPhoto(
+      { source: imageBuffer },
+      {
+        caption,
+        parse_mode: 'HTML',
+        reply_markup: replyMarkup
+      }
+    );
+
+    state.albumMessageIds = [];
+    userState.set(ctx.from.id, state);
+  }
 
   await deleteMenuMessage(ctx, oldChatId, oldMessageId);
+  await deleteAlbumMessages(ctx, oldChatId, oldAlbumIds);
   await saveMenuMessage(ctx, message);
 
   return message;
@@ -4732,7 +4835,7 @@ bot.on('text', async (ctx) => {
       progressMessage = await sendProgressMessage(ctx, 'Добавляю код друга…');
 
       const taskId = `${ctx.from.id}_steam_china_code_${Date.now()}`;
-      const imageBuffer = await requestQueue.add(taskId, () =>
+      const { imageBuffer, fullImageBuffer } = await requestQueue.add(taskId, () =>
         processFriendCodeRequest(state.lastSteamChinaData, friendCodeInput, config.TEMPLATES.STEAM_CHINA)
       );
 
@@ -4744,7 +4847,8 @@ bot.on('text', async (ctx) => {
 
       await sendResult(ctx, imageBuffer, {
         label: screenTitle(state.template, state.addErrorMode),
-        keyboard: resultTemplateKeyboard(state.template)
+        keyboard: resultTemplateKeyboard(state.template),
+        fullImageBuffer
       });
     } catch (error) {
       console.error('Steam China code request error:', error);
@@ -4790,7 +4894,7 @@ bot.on('text', async (ctx) => {
       progressMessage = await sendProgressMessage(ctx, 'Добавляю код друга…');
 
       const taskId = `${ctx.from.id}_friend_code_${Date.now()}`;
-      const imageBuffer = await requestQueue.add(taskId, () =>
+      const { imageBuffer, fullImageBuffer } = await requestQueue.add(taskId, () =>
         processFriendCodeRequest(state.lastFriendPageData, friendCodeInput, state.template)
       );
 
@@ -4801,7 +4905,8 @@ bot.on('text', async (ctx) => {
 
       await sendResult(ctx, imageBuffer, {
         label: screenTitle(state.template, state.addErrorMode),
-        keyboard: resultTemplateKeyboard(state.template, true)
+        keyboard: resultTemplateKeyboard(state.template, true),
+        fullImageBuffer
       });
     } catch (error) {
       console.error('Friend code request error:', error);
@@ -5027,7 +5132,7 @@ bot.on('text', async (ctx) => {
     );
 
     const taskId = `${ctx.from.id}_${Date.now()}`;
-    const { imageBuffer, pageData } = await requestQueue.add(taskId, () =>
+    const { imageBuffer, fullImageBuffer, pageData } = await requestQueue.add(taskId, () =>
       isBrowserErrorTemplate(state.template)
         ? processBrowserErrorRequest(url, state.template).then((imageBuffer) => ({ imageBuffer, pageData: null }))
         : processRequest(url, state.template, { addErrorMode: state.addErrorMode })
@@ -5041,7 +5146,8 @@ bot.on('text', async (ctx) => {
 
     await sendResult(ctx, imageBuffer, {
       label: screenTitle(state.template, state.addErrorMode),
-      keyboard: resultTemplateKeyboard(state.template, Boolean(state.lastFriendPageData))
+      keyboard: resultTemplateKeyboard(state.template, Boolean(state.lastFriendPageData)),
+      fullImageBuffer
     });
   } catch (error) {
     console.error('Request error:', error);
