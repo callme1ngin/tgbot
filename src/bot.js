@@ -153,7 +153,7 @@ const IMAGE_RETRY_COUNT = Number(process.env.IMAGE_RETRY_COUNT || 1);
 const FULL_PAGE_CROP = Math.min(0.5, Math.max(0, Number(process.env.FULL_PAGE_CROP_PERCENT ?? 10) / 100));
 const FULL_PAGE_MAX_HEIGHT = 10000;
 const FULL_PAGE_MAX_BYTES = 9.5 * 1024 * 1024;
-const SCREENSHOT_CACHE_VERSION = 'add-error-flat-v56';const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
+const SCREENSHOT_CACHE_VERSION = 'add-error-halo-v57';const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
 const PROJECT_ROOT = path.join(__dirname, '..');
 const FRIENDPAGE_EXAMPLE_PATH = path.join(PROJECT_ROOT, 'assets', 'friendpage_example.png');
 const SILENTLOGO_PATH = path.join(PROJECT_ROOT, 'assets', 'silentlogo.png');
@@ -166,8 +166,12 @@ const INVITE_BANNER_MODAL_OFFSET_PX = Number(process.env.INVITE_BANNER_MODAL_OFF
 // Затемнение на всю страницу. Окно — родное, из стилей страницы кита; трогаем только текст внутри.
 const ADD_FRIEND_ERROR_STYLE = `<style id="add_friend_error_bot_styles">
 .ae_dim{position:fixed;inset:0;z-index:999;background:rgba(0,0,0,.74)}
-.add_friend_error_modal{position:fixed;z-index:1000;outline:none;max-width:1071px;left:50%;top:calc(50% + var(--invite-banner-offset,0px));transform:translate(-50%,-50%);border:0!important;overflow:hidden!important;clip-path:inset(0)}
+.add_friend_error_modal{position:fixed;z-index:1000;outline:none;max-width:1071px;left:50%;top:calc(50% + var(--invite-banner-offset,0px));transform:translate(-50%,-50%);border:0!important;overflow:hidden!important}
 .add_friend_error_modal,.add_friend_error_modal *{border:0!important;box-shadow:none!important;outline:0!important;scrollbar-width:none;-ms-overflow-style:none}
+/* Мягкий тёмный край: переход от панели к фону растянут на десятки пикселей. На тёмном фоне его не
+   видно, но при пережатии фото в Telegram на резкой границе появляется светлый ореол — с мягким
+   краем его нет. Идёт после сброса теней, поэтому перебивает его. */
+.add_friend_error_modal{box-shadow:0 0 26px 12px rgba(0,0,0,.78)!important}
 .add_friend_error_modal .newmodal_content{overflow:hidden!important;max-height:none!important}
 .add_friend_error_modal ::-webkit-scrollbar{width:0!important;height:0!important;display:none!important}
 </style>`;
