@@ -3132,17 +3132,15 @@ async function selectAddErrorMode(ctx, mode) {
   state.addErrorMode = mode;
   state.addErrorData = null;
   state.addErrorFake = null;
-  // Телефон начинается с фейка: он даёт верхнюю «залогиненную» часть страницы.
-  state.status = mode === 'phone' ? 'waiting_add_error_fake' : 'waiting_add_error_kit';
+  // Любой режим начинается с кита: он даёт страницу, которую снимаем. Фейк идёт вторым — из него
+  // берётся то, что на странице «наше»: шапка аккаунта для профиля и френдлинка, верхняя часть
+  // экрана для телефона. Код, если нужен, спрашивается третьим.
+  state.status = 'waiting_add_error_kit';
   userState.set(ctx.from.id, state);
 
   await replaceMenu(
     ctx,
-    formatTemplateHint(
-      config.TEMPLATES.ADD_ERROR,
-      mode === 'phone' ? 'Отправь ссылку на фейк.' : 'Отправь ссылку на профиль кита.',
-      mode
-    ),
+    formatTemplateHint(config.TEMPLATES.ADD_ERROR, 'Отправь ссылку на профиль кита.', mode),
     waitingKeyboard(config.TEMPLATES.ADD_ERROR)
   );
 }
@@ -4581,11 +4579,11 @@ bot.on('text', async (ctx) => {
     }
 
     if (!state.addErrorData) {
-      state.status = 'waiting_link';
+      state.status = 'waiting_add_error_kit';
       userState.set(ctx.from.id, state);
       await editMenu(
         ctx,
-        formatStateHint(state, 'Сначала отправь ссылку на фейк.'),
+        formatStateHint(state, 'Сначала отправь ссылку на профиль кита.'),
         errorKeyboard(state.template)
       );
       return;
@@ -5038,8 +5036,8 @@ bot.on('text', async (ctx) => {
     return;
   }
 
-  // Фейк нужен в двух местах: телефону — первым (он даёт верх страницы), профилю и френдлинку —
-  // вторым (там он даёт шапку «мы в аккаунте»).
+  // Фейк всегда второй шаг: телефону он даёт верхнюю «залогиненную» часть страницы, профилю и
+  // френдлинку — шапку «мы в аккаунте».
   if (state.status === 'waiting_add_error_fake') {
     try {
       await assertPublicHttpUrl(url);
@@ -5068,20 +5066,33 @@ bot.on('text', async (ctx) => {
       state.addErrorFake = fakeData;
       userState.set(ctx.from.id, state);
 
-      // Кит ещё не прислан — значит это телефон, идём дальше по его цепочке.
+      // Кит обязан быть прочитан первым: без него снимать нечего. Если состояние сбросилось
+      // (перезапуск бота), спрашиваем ссылку заново, а не падаем.
       if (!state.addErrorData) {
         state.status = 'waiting_add_error_kit';
         userState.set(ctx.from.id, state);
 
         await replaceMenu(
           ctx,
-          formatStateHint(state, 'Теперь ссылку на профиль кита.'),
+          formatStateHint(state, 'Сначала ссылку на профиль кита.'),
           waitingKeyboard(state.template)
         );
         return;
       }
 
-      // Кит уже прочитан: профиль и френдлинк собираются сразу.
+      // Телефону нужен ещё и код, который «не приняли». Профиль и френдлинк собираются сразу.
+      if (state.addErrorMode === 'phone') {
+        state.status = 'waiting_add_error_code';
+        userState.set(ctx.from.id, state);
+
+        await replaceMenu(
+          ctx,
+          formatStateHint(state, 'Отправь френд-код кита, который не приняли.'),
+          waitingKeyboard(state.template)
+        );
+        return;
+      }
+
       await renderAddErrorPage(ctx, state);
     } catch (error) {
       console.error('Add-error fake link error:', error);
@@ -5100,7 +5111,7 @@ bot.on('text', async (ctx) => {
     return;
   }
 
-  // Кит: для телефона это второй шаг, для профиля и френдлинка — первый.
+  // Кит всегда первый шаг: он даёт страницу, которую снимаем.
   if (state.status === 'waiting_add_error_kit') {
     try {
       await assertPublicHttpUrl(url);
@@ -5129,24 +5140,18 @@ bot.on('text', async (ctx) => {
       state.addErrorData = kitData;
       userState.set(ctx.from.id, state);
 
-      if (state.addErrorMode === 'phone') {
-        state.status = 'waiting_add_error_code';
-        userState.set(ctx.from.id, state);
-
-        await replaceMenu(
-          ctx,
-          formatStateHint(state, 'Отправь френд-код кита, который не приняли.'),
-          waitingKeyboard(state.template)
-        );
-        return;
-      }
-
+      // Дальше всегда фейк: и профилю, и френдлинку, и телефону. Код у телефона спросится после.
       state.status = 'waiting_add_error_fake';
       userState.set(ctx.from.id, state);
 
       await replaceMenu(
         ctx,
-        formatStateHint(state, 'Теперь ссылку на фейк — с него возьму шапку аккаунта.'),
+        formatStateHint(
+          state,
+          state.addErrorMode === 'phone'
+            ? 'Теперь ссылку на фейк — с него возьму верх страницы.'
+            : 'Теперь ссылку на фейк — с него возьму шапку аккаунта.'
+        ),
         waitingKeyboard(state.template)
       );
     } catch (error) {
