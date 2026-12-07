@@ -147,11 +147,13 @@ const FETCH_RETRIES = Number(process.env.FETCH_RETRIES || 2);
 const FETCH_RETRY_DELAY_MS = Number(process.env.FETCH_RETRY_DELAY_MS || 500);
 const IMAGE_LOAD_TIMEOUT_MS = Number(process.env.IMAGE_LOAD_TIMEOUT_MS || 5000);
 const IMAGE_RETRY_COUNT = Number(process.env.IMAGE_RETRY_COUNT || 1);
-// Второй кадр «страницы друга ПК» — та же страница целиком. Telegram не примет фото выше 10 000 px
-// по стороне и тяжелее 10 МБ: такой кадр пропускается с записью в лог, а не роняет отправку.
+// Второй кадр «страницы друга ПК» — та же страница целиком, но без нижних 7%: там подвал и пустое
+// поле. Telegram не примет фото выше 10 000 px по стороне и тяжелее 10 МБ: такой кадр пропускается
+// с записью в лог, а не роняет отправку.
+const FULL_PAGE_CROP = Math.min(0.5, Math.max(0, Number(process.env.FULL_PAGE_CROP_PERCENT ?? 7) / 100));
 const FULL_PAGE_MAX_HEIGHT = 10000;
 const FULL_PAGE_MAX_BYTES = 9.5 * 1024 * 1024;
-const SCREENSHOT_CACHE_VERSION = 'friend-code-v45';const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
+const SCREENSHOT_CACHE_VERSION = 'friend-crop-v46';const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
 const PROJECT_ROOT = path.join(__dirname, '..');
 const FRIENDPAGE_EXAMPLE_PATH = path.join(PROJECT_ROOT, 'assets', 'friendpage_example.png');
 const SILENTLOGO_PATH = path.join(PROJECT_ROOT, 'assets', 'silentlogo.png');
@@ -1269,16 +1271,42 @@ async function screenshotModifiedHtml(html, viewport = DEFAULT_SCREENSHOT_VIEWPO
     });
 
     // Второй кадр снимается с этой же страницы: отдельный setContent стоил бы второй загрузки и
-    // второго ожидания картинок. Обрезанный кадр идёт первым — fullPage временно меняет вьюпорт.
+    // второго ожидания картинок. Обрезанный кадр идёт первым — он снимается до любых изменений вьюпорта.
     let fullImageBuffer = null;
 
     if (options.fullPage) {
       const height = await page.evaluate(() => document.documentElement.scrollHeight);
 
-      if (height > FULL_PAGE_MAX_HEIGHT) {
-        console.warn(`full page is ${height}px tall, over the ${FULL_PAGE_MAX_HEIGHT}px Telegram limit: skipped`);
+      // Нижние 7% страницы не нужны: там подвал и пустое поле. Режем не картинку после съёмки, а
+      // сразу область съёмки — clip не перекладывает страницу, в отличие от смены высоты вьюпорта.
+      const clipHeight = Math.max(1, Math.round(height * (1 - FULL_PAGE_CROP)));
+
+      if (clipHeight > FULL_PAGE_MAX_HEIGHT) {
+        console.warn(`full page is ${clipHeight}px tall, over the ${FULL_PAGE_MAX_HEIGHT}px Telegram limit: skipped`);
       } else {
-        const buffer = await page.screenshot({ type: 'png', fullPage: true });
+        // page.screenshot({ clip }) режет по вьюпорту: всё, что ниже него, возвращается высотой
+        // вьюпорта. CDP с captureBeyondViewport снимает область честно. Не поднялась сессия —
+        // отдаём страницу целиком, без среза: лучше лишние 7%, чем ничего.
+        let buffer = null;
+
+        try {
+          const session = await page.context().newCDPSession(page);
+
+          try {
+            const shot = await session.send('Page.captureScreenshot', {
+              format: 'png',
+              clip: { x: 0, y: 0, width: viewport.width, height: clipHeight, scale: 1 },
+              captureBeyondViewport: true
+            });
+
+            buffer = Buffer.from(shot.data, 'base64');
+          } finally {
+            await session.detach().catch(() => {});
+          }
+        } catch (error) {
+          console.warn('CDP clip failed, sending the page uncropped:', error.message);
+          buffer = await page.screenshot({ type: 'png', fullPage: true });
+        }
 
         if (buffer.length > FULL_PAGE_MAX_BYTES) {
           console.warn(`full page is ${(buffer.length / 1024 / 1024).toFixed(1)} MB, over the Telegram photo limit: skipped`);
