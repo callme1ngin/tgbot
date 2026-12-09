@@ -297,6 +297,61 @@ async function checkNow(userId) {
   return granted.filter((item) => item.userId === id);
 }
 
+// Список оплаченных и ожидающих счетов. Отдаём страницами: у активного бота счёт на балансе копится
+// быстро, а листать в чате больше экрана неудобно.
+function listPayments(page = 1, perPage = 8) {
+  const all = Object.entries(db.invoices)
+    .map(([invoiceId, entry]) => ({
+      invoiceId,
+      userId: String(entry.userId || ''),
+      tariff: String(entry.tariff || ''),
+      amount: String(entry.amount || ''),
+      fiat: String(entry.fiat || ''),
+      status: String(entry.status || ''),
+      credited: Boolean(entry.credited),
+      createdAt: Number(entry.createdAt || 0),
+      paidAt: Number(entry.paidAt || 0),
+      paidAsset: String(entry.paidAsset || ''),
+      paidAmount: String(entry.paidAmount || ''),
+      recovered: Boolean(entry.recovered)
+    }))
+    .sort((a, b) => {
+      // Сверху — те, что ждут оплаты: по ним вопросы «где деньги», и они живут час.
+      if (a.credited !== b.credited) {
+        return a.credited ? 1 : -1;
+      }
+
+      return (b.paidAt || b.createdAt) - (a.paidAt || a.createdAt);
+    });
+
+  const pageSize = Math.max(1, Number(perPage));
+  const pages = Math.max(1, Math.ceil(all.length / pageSize));
+  const current = Math.min(Math.max(1, Math.floor(Number(page) || 1)), pages);
+  const from = (current - 1) * pageSize;
+
+  return { items: all.slice(from, from + pageSize), total: all.length, page: current, pages };
+}
+
+// Сводка для шапки списка: сколько счетов, сколько оплачено и на какую сумму в USD.
+function summary() {
+  const all = Object.values(db.invoices);
+  const paid = all.filter((entry) => entry.credited);
+  const usd = paid.reduce((sum, entry) => {
+    const amount = Number(entry.amount || 0);
+    const fiat = String(entry.fiat || '').toUpperCase();
+
+    // Склад��ваем только долларовые счета: рубли и юани в одну сумму не свести без курса.
+    return sum + (fiat === 'USD' ? amount : 0);
+  }, 0);
+
+  return {
+    total: all.length,
+    paid: paid.length,
+    pending: all.length - paid.length,
+    paidUsd: Math.round(usd * 100) / 100
+  };
+}
+
 function start(onPaid) {
   if (!token()) {
     console.warn('payments: CRYPTO_PAY_TOKEN is not set, payments are off');
@@ -380,6 +435,8 @@ module.exports = {
   load,
   save,
   listTariffs,
+  listPayments,
+  summary,
   tariffOf,
   createInvoice,
   pollOnce,

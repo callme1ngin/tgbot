@@ -2969,10 +2969,92 @@ function adminKeyboard() {
       [b('👤 Роли по ID', 'admin_grant')],
       [b('🛡 Выдать админку', 'admin_grant_admin')],
       [b('🗂 Промокоды', 'admin_promos')],
+      [b('💳 Оплаты', 'admin_payments')],
       [b('← Назад', 'access_profile')]
     ]
   };
 }
+
+// ── Оплаты в админке ─────────────────────────────────────────────────────────────────────────────
+// Список счетов из payments.json: кто, когда, сколько, какой счёт. Без него видно только в /health.
+const PAYMENTS_LABEL = `${ADMIN_LABEL} · Оплаты`;
+
+// Короткая дата для списка: год в строке оплаты — лишний шум.
+function formatPaymentMoment(seconds) {
+  if (!seconds) {
+    return '—';
+  }
+
+  const moment = new Date((Number(seconds) + 3 * 3600) * 1000);
+  const pad = (value) => String(value).padStart(2, '0');
+
+  return `${pad(moment.getUTCDate())}.${pad(moment.getUTCMonth() + 1)} ${pad(moment.getUTCHours())}:${pad(moment.getUTCMinutes())}`;
+}
+
+function paymentLine(item) {
+  const when = formatPaymentMoment(item.paidAt || item.createdAt);
+  const mark = item.credited ? '✅' : item.status === 'expired' ? '⛔' : '⏳';
+  const paid = item.paidAsset ? ` · ${escapeHtml(item.paidAsset)} ${escapeHtml(item.paidAmount)}` : '';
+  const recovered = item.recovered ? ' · восстановлен' : '';
+
+  return (
+    `${mark} ${escapeHtml(when)} · <code>${escapeHtml(item.userId)}</code>` +
+    ` · ${escapeHtml(item.amount)} ${escapeHtml(item.fiat)} · <code>${escapeHtml(item.invoiceId)}</code>${paid}${recovered}`
+  );
+}
+
+function paymentsText(page) {
+  const stat = payments.summary();
+
+  if (stat.total === 0) {
+    return formatHintHtml(PAYMENTS_LABEL, 'Счетов пока нет.');
+  }
+
+  const list = payments.listPayments(page);
+  const head =
+    `Счетов: ${stat.total} · оплачено: ${stat.paid} · ждут: ${stat.pending}\n` +
+    `Оплачено на <b>${stat.paidUsd.toFixed(2)} USD</b> (только долларовые счета)`;
+  const lines = list.items.map(paymentLine);
+
+  return formatHintHtml(`${PAYMENTS_LABEL} ${list.page}/${list.pages}`, [head, '', ...lines].join('\n'));
+}
+
+function paymentsKeyboard(page) {
+  const list = payments.listPayments(page);
+  const rows = [];
+  const nav = [];
+
+  if (list.page > 1) {
+    nav.push(b('◀', `admin_payments_${list.page - 1}`));
+  }
+
+  if (list.page < list.pages) {
+    nav.push(b('▶', `admin_payments_${list.page + 1}`));
+  }
+
+  if (nav.length > 0) {
+    rows.push(nav);
+  }
+
+  rows.push([b('🔄 Обновить', `admin_payments_${list.page}`)]);
+  rows.push([b('← Назад', 'admin_panel')]);
+
+  return { inline_keyboard: rows };
+}
+
+async function showPayments(ctx, page) {
+  await editMenu(ctx, paymentsText(page), paymentsKeyboard(page));
+}
+
+bot.action('admin_payments', async (ctx) => {
+  await ctx.answerCbQuery();
+  await showPayments(ctx, 1);
+});
+
+bot.action(/^admin_payments_(\d+)$/, async (ctx) => {
+  await ctx.answerCbQuery();
+  await showPayments(ctx, Number(ctx.match[1] || 1));
+});
 
 function promoListText() {
   const promos = access.listPromos();

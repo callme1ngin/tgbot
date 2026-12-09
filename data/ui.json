@@ -17,6 +17,8 @@
     "admin_promo_new": { "icon": "", "style": "primary" },
     "admin_promo_random": { "icon": "", "style": "" },
     "admin_promos": { "icon": "", "style": "" },
+    "admin_payments": { "icon": "", "style": "" },
+    "admin_payments_*": { "icon": "", "style": "" },
     "admin_promo_del_*": { "icon": "", "style": "danger" },
     "admin_grant": { "icon": "", "style": "" },
     "admin_grant_admin": { "icon": "", "style": "danger" },

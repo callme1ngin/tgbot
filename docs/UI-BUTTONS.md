@@ -28,7 +28,8 @@
 
 Аккаунт и админка: `access_profile` (серая, без стиля), `access_buy`, `access_admin`, `admin_panel`,
 `admin_promo_new`, `admin_promo_random`, `admin_promos`, `admin_promo_del_*` (danger),
-`admin_grant`, `admin_grant_admin` (danger). Шаги мастеров (`admin_promo_role_*`,
+`admin_grant`, `admin_grant_admin` (danger), `admin_payments`, `admin_payments_*`,
+`crypto_pay_buy` (success), `crypto_pay_check` (primary). Шаги мастеров (`admin_promo_role_*`,
 `admin_promo_days_*`, `admin_grant_role_*`, `admin_grant_days_*`) намеренно без вида: это выбор
 внутри шага, красить его незачем.
 
