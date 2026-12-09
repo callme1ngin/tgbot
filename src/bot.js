@@ -173,7 +173,7 @@ const FULL_PAGE_CROP = Math.min(0.5, Math.max(0, Number(process.env.FULL_PAGE_CR
 const FULL_FRAME_HEIGHT = Number(process.env.FULL_FRAME_HEIGHT || 1080);
 const FULL_PAGE_MAX_HEIGHT = 10000;
 const FULL_PAGE_MAX_BYTES = 9.5 * 1024 * 1024;
-const SCREENSHOT_CACHE_VERSION = 'd2-rankscale-v81';
+const SCREENSHOT_CACHE_VERSION = 'd2-rankscale-v82';
 // Сколько ждём сборку одного экрана и отдельно второй кадр. Первое — чтобы оператор не смотрел на
 // «Собираю страницу…» бесконечно, второе — чтобы сбой второго кадра не съедал весь результат.
 const OWN_FRIENDLINK_TIMEOUT_MS = Number(process.env.OWN_FRIENDLINK_TIMEOUT_MS || 90000);
@@ -4625,17 +4625,18 @@ function d2RankLabel(rank) {
   return `${rank.en} / ${rank.ru}`;
 }
 
-// Звания выше «Рыцаря» в игре нарисованы крупнее: медаль растёт вверх, низ остаётся на месте.
-// Коэффициент умножает базовую высоту медали в шаблонах. Immortal — верхняя ступень, самая крупная.
+// Звания выше «Рыцаря» в игре нарисованы крупнее. Коэффициент умножает базовую высоту медали в
+// шаблонах. «Герой» уже заметно крупнее «Рыцаря», «Легенда» — следующая ступень, а «Властелин» и всё,
+// что выше, в клиенте одного размера: «Божество» и «Титан» не растут дальше.
 const D2_RANK_SCALE = {
   herald: 1,
   guardian: 1,
   crusader: 1,
-  archon: 1.12,
+  archon: 1.24,
   legend: 1.24,
   ancient: 1.36,
-  divine: 1.48,
-  immortal: 1.62
+  divine: 1.36,
+  immortal: 1.36
 };
 
 // Имя файла звания начинается со ступени: «Archon 4.png», «Immortal Top 100.png».

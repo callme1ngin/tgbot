@@ -58,8 +58,8 @@ const html = `<!DOCTYPE html>
   const NAME_SIZE = ${NAME_SIZE};
   const NAME_SPACING = ${NAME_SPACING};
 
-  // Медаль звания слева от ника.
-  const RANK = { centerX: 357, bottom: 154, height: 52 };
+  // Медаль звания слева от ника. growDown — какая часть прироста уходит вниз при крупном звании.
+  const RANK = { centerX: 357, bottom: 154, height: 52, growDown: 0.3 };
 
   // Номер в модалке — он поверх затемнения, поэтому рисуется в полную силу и белым.
   const FRIEND_ID = '595321095';
@@ -135,16 +135,17 @@ const html = `<!DOCTYPE html>
       return;
     }
 
-    // Звание выше «Рыцаря» крупнее. Низ медали на месте: растёт вверх, как в игре.
+    // Звание выше «Рыцаря» крупнее. Часть прироста уводим вниз, чтобы медаль не задиралась на ник.
     const factor = Number(scaleFactor) > 0 ? Number(scaleFactor) : 1;
     const scale = (RANK.height * factor) / box.h;
     const dw = box.w * scale;
     const dh = box.h * scale;
+    const bottom = RANK.bottom + (dh - RANK.height) * RANK.growDown;
 
     target.drawImage(
       img,
       box.x, box.y, box.w, box.h,
-      Math.round(RANK.centerX - dw / 2), Math.round(RANK.bottom - dh), Math.round(dw), Math.round(dh)
+      Math.round(RANK.centerX - dw / 2), Math.round(bottom - dh), Math.round(dw), Math.round(dh)
     );
   }
 
