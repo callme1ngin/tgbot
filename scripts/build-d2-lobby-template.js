@@ -128,14 +128,16 @@ const html = `<!DOCTYPE html>
     return maxX < 0 ? null : { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
   }
 
-  function drawRank(target, img) {
+  function drawRank(target, img, scaleFactor) {
     const box = contentBox(img);
 
     if (!box) {
       return;
     }
 
-    const scale = RANK.height / box.h;
+    // Звание выше «Рыцаря» крупнее. Низ медали на месте: растёт вверх, как в игре.
+    const factor = Number(scaleFactor) > 0 ? Number(scaleFactor) : 1;
+    const scale = (RANK.height * factor) / box.h;
     const dw = box.w * scale;
     const dh = box.h * scale;
 
@@ -227,7 +229,7 @@ const html = `<!DOCTYPE html>
     }
 
     if (rank) {
-      drawRank(lctx, rank);
+      drawRank(lctx, rank, values.rankScale);
     }
 
     drawName(lctx, values.nick);

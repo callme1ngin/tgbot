@@ -54,7 +54,8 @@ const html = `<!DOCTYPE html>
     { x: 48, y: 1002, w: 42, h: 42 }
   ];
 
-  // Медаль звания: центр по X, низ и высота — по вшитой в фон медали.
+  // Медаль звания: центр по X, низ и высота — по вшитой в фон медали. Высота умножается на rankScale:
+  // звания выше «Рыцаря» в игре крупнее, низ медали остаётся на месте, растёт она вверх.
   const RANK = { centerX: 450, bottom: 206, height: 74 };
 
   // Ник: начало строки, базовая линия, предел ширины.
@@ -132,14 +133,16 @@ const html = `<!DOCTYPE html>
     return maxX < 0 ? null : { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
   }
 
-  function drawRank(img) {
+  function drawRank(img, scaleFactor) {
     const box = contentBox(img);
 
     if (!box) {
       return;
     }
 
-    const scale = RANK.height / box.h;
+    // Звание выше «Рыцаря» крупнее. Низ медали на месте: растёт вверх, как в игре.
+    const factor = Number(scaleFactor) > 0 ? Number(scaleFactor) : 1;
+    const scale = (RANK.height * factor) / box.h;
     const dw = box.w * scale;
     const dh = box.h * scale;
 
@@ -249,7 +252,7 @@ const html = `<!DOCTYPE html>
     }
 
     if (rank) {
-      drawRank(rank);
+      drawRank(rank, values.rankScale);
     }
 
     drawName(values.nick);
