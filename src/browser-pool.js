@@ -4,6 +4,7 @@ class BrowserPool {
   constructor(options = {}) {
     this.maxContexts = options.maxContexts || 3;
     this.maxPagesPerContext = options.maxPagesPerContext || 5;
+    this.waitTimeoutMs = Number(options.waitTimeoutMs || process.env.BROWSER_WAIT_MS || 30000);
     this.viewport = options.viewport || { width: 1280, height: 720 };
     this.blockResourceTypes = new Set(options.blockResourceTypes || ['script', 'media']);
     this.browser = null;
@@ -59,6 +60,8 @@ class BrowserPool {
       throw new Error('Browser pool is not initialized');
     }
 
+    const startedAt = Date.now();
+
     while (true) {
       const page = await this.tryAcquirePage();
 
@@ -66,7 +69,35 @@ class BrowserPool {
         return page;
       }
 
-      await new Promise(resolve => this.waiters.push(resolve));
+      // Раньше ожидание было бесконечным: залипшая страница съедала слот, и всё, что просило
+      // браузер, висело молча. Теперь ожидание упирается в срок и отдаёт понятную ошибку.
+      const left = this.waitTimeoutMs - (Date.now() - startedAt);
+
+      if (left <= 0) {
+        const stats = this.getStats();
+        throw new Error(
+          `browser pool: свободной страницы нет за ${this.waitTimeoutMs} ms ` +
+            `(активных ${stats.activePages}, свободных ${stats.idlePages}, максимум ${stats.maxPages})`
+        );
+      }
+
+      await new Promise((resolve) => {
+        const waiter = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+        const timer = setTimeout(() => {
+          const at = this.waiters.indexOf(waiter);
+
+          if (at !== -1) {
+            this.waiters.splice(at, 1);
+          }
+
+          resolve();
+        }, left);
+
+        this.waiters.push(waiter);
+      });
     }
   }
 

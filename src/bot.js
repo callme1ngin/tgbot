@@ -153,7 +153,12 @@ const IMAGE_RETRY_COUNT = Number(process.env.IMAGE_RETRY_COUNT || 1);
 const FULL_PAGE_CROP = Math.min(0.5, Math.max(0, Number(process.env.FULL_PAGE_CROP_PERCENT ?? 10) / 100));
 const FULL_PAGE_MAX_HEIGHT = 10000;
 const FULL_PAGE_MAX_BYTES = 9.5 * 1024 * 1024;
-const SCREENSHOT_CACHE_VERSION = 'own-friendlink-pair-v75';
+const SCREENSHOT_CACHE_VERSION = 'own-friendlink-pair-v76';
+// Сколько ждём сборку одного экрана и отдельно второй кадр. Первое — чтобы оператор не смотрел на
+// «Собираю страницу…» бесконечно, второе — чтобы сбой второго кадра не съедал весь результат.
+const OWN_FRIENDLINK_TIMEOUT_MS = Number(process.env.OWN_FRIENDLINK_TIMEOUT_MS || 60000);
+const FULL_PAGE_TIMEOUT_MS = Number(process.env.FULL_PAGE_TIMEOUT_MS || 25000);
+const FULL_PAGE_CDP_TIMEOUT_MS = Number(process.env.FULL_PAGE_CDP_TIMEOUT_MS || 12000);
 const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
 const PROJECT_ROOT = path.join(__dirname, '..');
 const FRIENDPAGE_EXAMPLE_PATH = path.join(PROJECT_ROOT, 'assets', 'friendpage_example.png');
@@ -1438,6 +1443,91 @@ function pngAverage(buffer) {
   };
 }
 
+// Второй кадр: страница целиком без нижних FULL_PAGE_CROP. Режем не картинку после съёмки, а сразу
+// область съёмки — clip не перекладывает страницу, в отличие от смены высоты вьюпорта.
+//
+// Клип через CDP — быстрый путь, но на странице с большой шапкой в iframe (srcdoc ~900 KB) и одном
+// ядре он может тянуться десятками секунд. Первый облом запоминается: дальше сразу идём через вьюпорт,
+// чтобы не платить срок клипа на каждой сборке.
+let clipIsSlow = false;
+
+async function captureFullPage(page, viewport) {
+  const height = await page.evaluate(() => document.documentElement.scrollHeight);
+  const clipHeight = Math.max(1, Math.round(height * (1 - FULL_PAGE_CROP)));
+
+  if (clipHeight > FULL_PAGE_MAX_HEIGHT) {
+    console.warn(`full page is ${clipHeight}px tall, over the ${FULL_PAGE_MAX_HEIGHT}px Telegram limit: skipped`);
+    return null;
+  }
+
+  let buffer = null;
+
+  if (!clipIsSlow) {
+    try {
+      buffer = await withDeadline('CDP-клип', FULL_PAGE_CDP_TIMEOUT_MS, () => captureViaClip(page, viewport, clipHeight));
+    } catch (error) {
+      clipIsSlow = true;
+      console.warn(`CDP clip failed (${error.message}) — дальше второй кадр снимается через вьюпорт`);
+    }
+  }
+
+  if (!buffer || buffer.length === 0) {
+    buffer = await captureViaViewport(page, viewport, clipHeight);
+  }
+
+  if (!buffer || buffer.length === 0) {
+    console.warn('full page frame came back empty: skipped');
+    return null;
+  }
+
+  if (buffer.length > FULL_PAGE_MAX_BYTES) {
+    console.warn(`full page is ${(buffer.length / 1024 / 1024).toFixed(1)} MB, over the Telegram photo limit: skipped`);
+    return null;
+  }
+
+  return buffer;
+}
+
+async function captureViaClip(page, viewport, clipHeight) {
+  const session = await page.context().newCDPSession(page);
+
+  try {
+    const shot = await session.send('Page.captureScreenshot', {
+      format: 'png',
+      clip: { x: 0, y: 0, width: viewport.width, height: clipHeight, scale: 1 },
+      captureBeyondViewport: true
+    });
+
+    return Buffer.from(shot.data, 'base64');
+  } finally {
+    await session.detach().catch(() => {});
+  }
+}
+
+// Запасной путь. Вьюпорт растягивается на нужную высоту, снимается обычный кадр, вьюпорт
+// возвращается. Для страниц с position: fixed это сдвинуло бы шапку — здесь её нет.
+async function captureViaViewport(page, viewport, clipHeight) {
+  let previous = viewport;
+
+  try {
+    previous = page.viewportSize() || viewport;
+  } catch {
+    previous = viewport;
+  }
+
+  try {
+    console.warn(`full page: клип не вышел, снимаю через вьюпорт ${viewport.width}×${clipHeight}`);
+    await page.setViewportSize({ width: viewport.width, height: clipHeight });
+
+    return await page.screenshot({ type: 'png' });
+  } catch (error) {
+    console.warn('viewport capture failed too:', error.message);
+    return null;
+  } finally {
+    await page.setViewportSize(previous).catch(() => {});
+  }
+}
+
 async function screenshotModifiedHtml(html, viewport = DEFAULT_SCREENSHOT_VIEWPORT, options = {}) {
   const page = await browserPool.getPage();
 
@@ -1598,47 +1688,19 @@ async function screenshotModifiedHtml(html, viewport = DEFAULT_SCREENSHOT_VIEWPO
 
     // Второй кадр снимается с этой же страницы: отдельный setContent стоил бы второй загрузки и
     // второго ожидания картинок. Обрезанный кадр идёт первым — он снимается до любых изменений вьюпорта.
+    //
+    // Второй кадр — надстройка: если он не снялся, повис или вышел за лимиты Telegram, уходит один
+    // обрезанный. Ошибка второго кадра не должна стоить оператору всего результата.
     let fullImageBuffer = null;
 
     if (options.fullPage) {
-      const height = await page.evaluate(() => document.documentElement.scrollHeight);
-
-      // Нижние 7% страницы не нужны: там подвал и пустое поле. Режем не картинку после съёмки, а
-      // сразу область съёмки — clip не перекладывает страницу, в отличие от смены высоты вьюпорта.
-      const clipHeight = Math.max(1, Math.round(height * (1 - FULL_PAGE_CROP)));
-
-      if (clipHeight > FULL_PAGE_MAX_HEIGHT) {
-        console.warn(`full page is ${clipHeight}px tall, over the ${FULL_PAGE_MAX_HEIGHT}px Telegram limit: skipped`);
-      } else {
-        // page.screenshot({ clip }) режет по вьюпорту: всё, что ниже него, возвращается высотой
-        // вьюпорта. CDP с captureBeyondViewport снимает область честно. Не поднялась сессия —
-        // отдаём страницу целиком, без среза: лучше лишние 7%, чем ничего.
-        let buffer = null;
-
-        try {
-          const session = await page.context().newCDPSession(page);
-
-          try {
-            const shot = await session.send('Page.captureScreenshot', {
-              format: 'png',
-              clip: { x: 0, y: 0, width: viewport.width, height: clipHeight, scale: 1 },
-              captureBeyondViewport: true
-            });
-
-            buffer = Buffer.from(shot.data, 'base64');
-          } finally {
-            await session.detach().catch(() => {});
-          }
-        } catch (error) {
-          console.warn('CDP clip failed, sending the page uncropped:', error.message);
-          buffer = await page.screenshot({ type: 'png', fullPage: true });
-        }
-
-        if (buffer.length > FULL_PAGE_MAX_BYTES) {
-          console.warn(`full page is ${(buffer.length / 1024 / 1024).toFixed(1)} MB, over the Telegram photo limit: skipped`);
-        } else {
-          fullImageBuffer = buffer;
-        }
+      try {
+        fullImageBuffer = await withDeadline('Второй кадр', FULL_PAGE_TIMEOUT_MS, () =>
+          captureFullPage(page, viewport)
+        );
+      } catch (error) {
+        console.warn('full page frame skipped:', error.message);
+        fullImageBuffer = null;
       }
     }
 
@@ -1839,27 +1901,67 @@ async function processRequest(url, templateName, options = {}) {
   return result;
 }
 
+// Срок на любую сборку экрана. Chromium иногда не отдаёт кадр вовсе — страница висит на
+// незавершённом ресурсе, CDP не отвечает, контекст занят чужой задачей. Без срока оператор видит
+// «Собираю страницу…» и ждёт бесконечно. Таймаут не убивает работу в браузере, но освобождает
+// ответ: задача бросит ошибку, обработчик покажет её и предложит повторить.
+async function withDeadline(label, ms, task) {
+  let timer = null;
+
+  try {
+    return await Promise.race([
+      task(),
+      new Promise((resolve, reject) => {
+        timer = setTimeout(
+          () =>
+            reject(
+              new Error(
+                `${label}: сборка не уложилась в ${ms >= 1000 ? `${Math.round(ms / 1000)} с` : `${Math.round(ms)} мс`}`
+              )
+            ),
+          ms
+        );
+      })
+    ]);
+  } finally {
+    if (timer) {
+      clearTimeout(timer);
+    }
+  }
+}
+
 // Свой френдлинк: снимаем страницу по фейк-ссылке, ставим шапку того же аккаунта и правим кнопки
 // баннера. Своего баннера не добавляем — он уже есть на странице. На выходе два кадра: обрезанный
 // 1280×720 и страница целиком без нижних 10%.
 async function processOwnFriendlinkRequest(url) {
+  const startedAt = Date.now();
+  const step = (name) => console.log(`own friendlink: ${name} — ${Date.now() - startedAt} ms`);
+
   const cacheKey = screenshotCache.generateKey(url, config.TEMPLATES.FRIENDLINK_OWN, {
     renderVersion: SCREENSHOT_CACHE_VERSION
   });
   const cached = screenshotCache.get(cacheKey);
 
   if (cached) {
+    console.log('own friendlink: из кеша');
     return cached;
   }
 
   const { html, finalUrl } = await loadHtml(url);
+  step('страница загружена');
+
   const pageData = parseFriendTemplateData(html, finalUrl, url);
   const headerHtml = await buildAddErrorHeader(pageData);
+  step('шапка собрана');
+
   const page = injectOwnFriendlinkPage(html, finalUrl, headerHtml);
+  step('страница собрана');
 
   // Пара кадров, как у «Страницы друга»: обрезанный под экран и страница целиком без нижних 10%
   // (подвал и пустое поле). Оба снимаются за один проход, второй через CDP-клип.
   const screenshot = await screenshotModifiedHtml(page, FRIEND_SCREENSHOT_VIEWPORT, { fullPage: true });
+  step('кадры сняты');
+
   const result = {
     imageBuffer: screenshot.imageBuffer,
     fullImageBuffer: screenshot.fullImageBuffer || null
@@ -1871,7 +1973,10 @@ async function processOwnFriendlinkRequest(url) {
     screenshotCache.set(cacheKey, result);
   }
 
-  console.log(`Screenshot created for ${config.TEMPLATES.FRIENDLINK_OWN}: ${url}`);
+  console.log(
+    `Screenshot created for ${config.TEMPLATES.FRIENDLINK_OWN}: ${url} ` +
+      `(кадр ${Math.round(result.imageBuffer.length / 1024)} KB, полный ${result.fullImageBuffer ? Math.round(result.fullImageBuffer.length / 1024) + ' KB' : 'нет'})`
+  );
 
   return result;
 }
@@ -5791,8 +5896,10 @@ bot.on('text', async (ctx) => {
       progressMessage = await sendProgressMessage(ctx, 'Собираю страницу…');
 
       const taskId = `${ctx.from.id}_own_friendlink_${Date.now()}`;
-      const { imageBuffer, fullImageBuffer } = await requestQueue.add(taskId, () =>
-        processOwnFriendlinkRequest(url)
+      const { imageBuffer, fullImageBuffer } = await withDeadline(
+        'Свой френдлинк',
+        OWN_FRIENDLINK_TIMEOUT_MS,
+        () => requestQueue.add(taskId, () => processOwnFriendlinkRequest(url))
       );
 
       await deleteProgressMessage(ctx, progressMessage);
@@ -5806,17 +5913,26 @@ bot.on('text', async (ctx) => {
         fullImageBuffer
       });
     } catch (error) {
-      console.error('Own friendlink error:', error);
+      console.error('Own friendlink error:', error?.stack || error);
       await deleteProgressMessage(ctx, progressMessage);
 
       state.status = 'waiting_own_friendlink';
       userState.set(ctx.from.id, state);
 
-      await editMenu(
-        ctx,
-        formatStateHint(state, 'Не удалось собрать страницу. Отправь ссылку ещё раз.'),
-        errorKeyboard(state.template)
-      );
+      // Меню может быть уже занято результатом или удалено — тогда правка бросает, и без этого
+      // перехвата падение уходило в unhandled rejection. Оператор должен увидеть текст в любом случае.
+      try {
+        await editMenu(
+          ctx,
+          formatStateHint(state, 'Не удалось собрать страницу. Отправь ссылку ещё раз.'),
+          errorKeyboard(state.template)
+        );
+      } catch (menuError) {
+        console.warn('Own friendlink: меню не обновилось, отвечаю сообщением:', menuError.description || menuError.message);
+        await ctx
+          .reply(formatStateHint(state, 'Не удалось собрать страницу. Отправь ссылку ещё раз.'), { parse_mode: 'HTML' })
+          .catch(() => {});
+      }
     }
 
     return;
