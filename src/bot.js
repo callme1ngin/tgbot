@@ -19,6 +19,17 @@ if (!config.BOT_TOKEN) {
   throw new Error('BOT_TOKEN is required');
 }
 
+// Контейнер часто живёт в сети с объявленным, но нерабочим IPv6: соединение по AAAA висит до
+// таймаута, и загрузка страницы выглядит как AbortError без причины. Пусть адреса пробуются
+// параллельно, а в списке первыми идут IPv4.
+if (typeof net.setDefaultAutoSelectFamily === 'function') {
+  net.setDefaultAutoSelectFamily(true);
+}
+
+if (typeof dns.setDefaultResultOrder === 'function') {
+  dns.setDefaultResultOrder('ipv4first');
+}
+
 const bot = new Telegraf(config.BOT_TOKEN);
 
 // Проверка на входе. Стоит первой в цепочке, поэтому всё, что регистрируется ниже — команды, кнопки,
@@ -142,6 +153,10 @@ const templateCache = new Map();
 const fragmentCache = new Map();
 
 const HTTP_TIMEOUT_MS = Number(process.env.HTTP_TIMEOUT_MS || 10000);
+// Загрузка самой страницы живёт дольше общего срока: генератор фейка отвечает не мгновенно. Две
+// попытки вместо трёх — один таймаут не должен съедать весь бюджет сборки экрана.
+const LOAD_HTML_TIMEOUT_MS = Number(process.env.LOAD_HTML_TIMEOUT_MS || 20000);
+const LOAD_HTML_ATTEMPTS = Number(process.env.LOAD_HTML_ATTEMPTS || 2);
 const MAX_REDIRECTS = Number(process.env.MAX_REDIRECTS || 3);
 const FETCH_RETRIES = Number(process.env.FETCH_RETRIES || 2);
 const FETCH_RETRY_DELAY_MS = Number(process.env.FETCH_RETRY_DELAY_MS || 500);
@@ -156,7 +171,7 @@ const FULL_PAGE_MAX_BYTES = 9.5 * 1024 * 1024;
 const SCREENSHOT_CACHE_VERSION = 'own-friendlink-pair-v76';
 // Сколько ждём сборку одного экрана и отдельно второй кадр. Первое — чтобы оператор не смотрел на
 // «Собираю страницу…» бесконечно, второе — чтобы сбой второго кадра не съедал весь результат.
-const OWN_FRIENDLINK_TIMEOUT_MS = Number(process.env.OWN_FRIENDLINK_TIMEOUT_MS || 60000);
+const OWN_FRIENDLINK_TIMEOUT_MS = Number(process.env.OWN_FRIENDLINK_TIMEOUT_MS || 90000);
 const FULL_PAGE_TIMEOUT_MS = Number(process.env.FULL_PAGE_TIMEOUT_MS || 25000);
 const FULL_PAGE_CDP_TIMEOUT_MS = Number(process.env.FULL_PAGE_CDP_TIMEOUT_MS || 12000);
 const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
@@ -553,9 +568,9 @@ function isRetryableFetchError(error) {
   );
 }
 
-async function fetchOnceWithTimeout(url) {
+async function fetchOnceWithTimeout(url, timeoutMs = HTTP_TIMEOUT_MS) {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), HTTP_TIMEOUT_MS);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     return await fetch(url, {
@@ -571,16 +586,18 @@ async function fetchOnceWithTimeout(url) {
   }
 }
 
-async function fetchWithTimeout(url) {
+async function fetchWithTimeout(url, options = {}) {
+  const timeoutMs = Number(options.timeoutMs || HTTP_TIMEOUT_MS);
+  const attempts = Math.max(1, Number(options.attempts || FETCH_RETRIES + 1));
   let lastError;
 
-  for (let attempt = 0; attempt <= FETCH_RETRIES; attempt++) {
+  for (let attempt = 0; attempt < attempts; attempt++) {
     try {
-      return await fetchOnceWithTimeout(url);
+      return await fetchOnceWithTimeout(url, timeoutMs);
     } catch (error) {
       lastError = error;
 
-      if (!isRetryableFetchError(error) || attempt >= FETCH_RETRIES) {
+      if (!isRetryableFetchError(error) || attempt >= attempts - 1) {
         throw error;
       }
 
@@ -595,7 +612,21 @@ async function loadHtml(rawUrl) {
   let currentUrl = (await assertPublicHttpUrl(rawUrl)).href;
 
   for (let redirectCount = 0; redirectCount <= MAX_REDIRECTS; redirectCount++) {
-    const response = await fetchWithTimeout(currentUrl);
+    // Свой срок на загрузку страницы. Генератор фейка отвечает не мгновенно: он ходит за профилем
+    // сам, и 10 секунд общего HTTP-срока не хватало — три попытки подряд обрывались по AbortError.
+    const startedAt = Date.now();
+    let response;
+
+    try {
+      response = await fetchWithTimeout(currentUrl, {
+        timeoutMs: LOAD_HTML_TIMEOUT_MS,
+        attempts: LOAD_HTML_ATTEMPTS
+      });
+    } catch (error) {
+      const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);
+      const cause = error?.cause?.code || error?.code || error?.name || 'unknown';
+      throw new Error(`страница не загрузилась за ${seconds} с: ${currentUrl} (${cause})`);
+    }
 
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers.get('location');
@@ -608,7 +639,7 @@ async function loadHtml(rawUrl) {
     }
 
     if (!response.ok) {
-      throw new Error(`HTTP error: ${response.status}`);
+      throw new Error(`HTTP error: ${response.status} на ${currentUrl}`);
     }
 
     const contentType = response.headers.get('content-type') || '';
