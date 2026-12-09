@@ -173,10 +173,10 @@ const FULL_PAGE_CROP = Math.min(0.5, Math.max(0, Number(process.env.FULL_PAGE_CR
 const FULL_FRAME_HEIGHT = Number(process.env.FULL_FRAME_HEIGHT || 1080);
 const FULL_PAGE_MAX_HEIGHT = 10000;
 const FULL_PAGE_MAX_BYTES = 9.5 * 1024 * 1024;
-// D2-пара собирается в 1919×1079. Фото Telegram ужимает до 1280 по длинной стороне и пережимает в
-// JPEG — на медали звания и мелком тексте это видно (замер: -9% резкости, медаль 100 px → 67 px).
-// Отдаём файлами: полное разрешение и без пережатия. D2_SEND_AS_FILES=0 возвращает фото.
-const D2_SEND_AS_FILES = String(process.env.D2_SEND_AS_FILES ?? '1') !== '0';
+// D2-пара собирается в 1919×1079, а фото Telegram ужимает до 1280 и пережимает в JPEG — медаль
+// доезжает в 67 px вместо 100. Файлами качество сохраняется полностью, но в чате это карточки, а не
+// картинки, поэтому отправляем фото. Кому нужен полный размер — D2_SEND_AS_FILES=1.
+const D2_SEND_AS_FILES = String(process.env.D2_SEND_AS_FILES ?? '0') === '1';
 const SCREENSHOT_CACHE_VERSION = 'own-friendlink-hd-v84';
 // Сколько ждём сборку одного экрана и отдельно второй кадр. Первое — чтобы оператор не смотрел на
 // «Собираю страницу…» бесконечно, второе — чтобы сбой второго кадра не съедал весь результат.
@@ -4875,8 +4875,7 @@ async function sendD2TestResult(ctx, iconFile) {
     state.status = 'waiting_d2_test_link';
     userState.set(ctx.from.id, state);
 
-    // Два кадра одним сообщением: страница профиля и лобби с окном друзей. Файлами: иначе Telegram
-    // ужимает 1919-кадр до 1280 и пережимает его в JPEG.
+    // Два кадра одним сообщением: страница профиля и лобби с окном друзей.
     await sendResult(ctx, profile, {
       label: screenTitle(state.template, state.addErrorMode),
       keyboard: resultTemplateKeyboard(state.template),
