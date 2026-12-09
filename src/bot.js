@@ -173,6 +173,10 @@ const FULL_PAGE_CROP = Math.min(0.5, Math.max(0, Number(process.env.FULL_PAGE_CR
 const FULL_FRAME_HEIGHT = Number(process.env.FULL_FRAME_HEIGHT || 1080);
 const FULL_PAGE_MAX_HEIGHT = 10000;
 const FULL_PAGE_MAX_BYTES = 9.5 * 1024 * 1024;
+// D2-пара собирается в 1919×1079. Фото Telegram ужимает до 1280 по длинной стороне и пережимает в
+// JPEG — на медали звания и мелком тексте это видно (замер: -9% резкости, медаль 100 px → 67 px).
+// Отдаём файлами: полное разрешение и без пережатия. D2_SEND_AS_FILES=0 возвращает фото.
+const D2_SEND_AS_FILES = String(process.env.D2_SEND_AS_FILES ?? '1') !== '0';
 const SCREENSHOT_CACHE_VERSION = 'own-friendlink-hd-v84';
 // Сколько ждём сборку одного экрана и отдельно второй кадр. Первое — чтобы оператор не смотрел на
 // «Собираю страницу…» бесконечно, второе — чтобы сбой второго кадра не съедал весь результат.
@@ -3707,7 +3711,7 @@ async function replaceMenuWithPhoto(ctx, photoPath, caption, replyMarkup) {
 
 // Результат — одно сообщение: картинка с подписью и кнопками. Экран ожидания под ней больше не нужен,
 // поэтому он удаляется: в чате остаётся только то, что оператор заберёт.
-async function sendResult(ctx, imageBuffer, { label, status = '✅ Готово', keyboard, fullImageBuffer = null, extraImageBuffer = null }) {
+async function sendResult(ctx, imageBuffer, { label, status = '✅ Готово', keyboard, fullImageBuffer = null, extraImageBuffer = null, asFiles = false }) {
   const state = getUserState(ctx);
   const oldChatId = state.chatId;
   const oldMessageId = state.menuMessageId;
@@ -3723,6 +3727,9 @@ async function sendResult(ctx, imageBuffer, { label, status = '✅ Готово'
   const replyMarkup = ui.decorateInline(keyboard);
   // Кадров может быть два или три: обрезанный, второй по высоте и, у своего френдлинка, широкий.
   const photos = [imageBuffer, fullImageBuffer, extraImageBuffer].filter(Boolean);
+  // Файлом — полное разрешение: фото Telegram ужимает до 1280 по длинной стороне и пережимает в
+  // JPEG, а на 1919-кадре это видно на мелких деталях (медаль звания, звёзды, текст).
+  const kind = asFiles ? 'document' : 'photo';
   let message;
 
   if (photos.length > 1) {
@@ -3731,7 +3738,12 @@ async function sendResult(ctx, imageBuffer, { label, status = '✅ Готово'
     let album = null;
 
     try {
-      album = await ctx.replyWithMediaGroup(photos.map((buffer) => ({ type: 'photo', media: { source: buffer } })));
+      album = await ctx.replyWithMediaGroup(
+        photos.map((buffer, index) => ({
+          type: kind,
+          media: { source: buffer, filename: asFiles ? `dota-${index + 1}.png` : undefined }
+        }))
+      );
     } catch (error) {
       // Альбом может не пройти целиком (высота, вес, соотношение сторон). Тогда отдаём хотя бы
       // обрезанный кадр: оператор не должен остаться без результата из-за остальных снимков.
@@ -3753,14 +3765,20 @@ async function sendResult(ctx, imageBuffer, { label, status = '✅ Готово'
       userState.set(ctx.from.id, state);
     }
   } else {
-    message = await ctx.replyWithPhoto(
-      { source: imageBuffer },
-      {
-        caption,
-        parse_mode: 'HTML',
-        reply_markup: replyMarkup
-      }
-    );
+    // Один кадр: файлом или фото, как просили. Файл сохраняет полное разрешение.
+    message = asFiles
+      ? await ctx.replyWithDocument(
+          { source: imageBuffer, filename: 'dota.png' },
+          { caption, parse_mode: 'HTML', reply_markup: replyMarkup }
+        )
+      : await ctx.replyWithPhoto(
+          { source: imageBuffer },
+          {
+            caption,
+            parse_mode: 'HTML',
+            reply_markup: replyMarkup
+          }
+        );
 
     state.albumMessageIds = [];
     userState.set(ctx.from.id, state);
@@ -4857,11 +4875,13 @@ async function sendD2TestResult(ctx, iconFile) {
     state.status = 'waiting_d2_test_link';
     userState.set(ctx.from.id, state);
 
-    // Два кадра одним сообщением: страница профиля и лобби с окном друзей.
+    // Два кадра одним сообщением: страница профиля и лобби с окном друзей. Файлами: иначе Telegram
+    // ужимает 1919-кадр до 1280 и пережимает его в JPEG.
     await sendResult(ctx, profile, {
       label: screenTitle(state.template, state.addErrorMode),
       keyboard: resultTemplateKeyboard(state.template),
-      fullImageBuffer: lobby
+      fullImageBuffer: lobby,
+      asFiles: D2_SEND_AS_FILES
     });
   } catch (error) {
     console.error('D2 test request error:', error);
