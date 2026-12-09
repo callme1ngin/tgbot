@@ -692,6 +692,7 @@ const SCREEN_ICONS = {
   [config.TEMPLATES.FRIEND]: { id: '5769615089829160389', glyph: '📨', title: 'Страница друга · ПК' },
   [config.TEMPLATES.FRIEND_MOBILE]: { id: '5769615089829160389', glyph: '📨', title: 'Страница друга · Телефон' },
   [config.TEMPLATES.QR_FRIEND]: { id: '5769163860565041689', glyph: '📷', title: 'QR-страница' },
+  [config.TEMPLATES.FRIENDLINK_OWN]: { id: '5769548470591431771', glyph: '🔗', title: 'Свой френдлинк' },
   [config.TEMPLATES.STEAM_NOTICE]: { id: '5769318599646781593', glyph: '🚨', title: 'Steam Fake Alert' },
   [config.TEMPLATES.ADD_ERROR]: { id: '5769180082656518775', glyph: '🫂', title: 'Ошибка добавления' },
   [config.TEMPLATES.ERROR_CHROME]: { id: '5766962281803948850', glyph: '⚠️', title: 'Ошибка браузера · Chrome' },

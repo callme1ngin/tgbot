@@ -32,7 +32,8 @@
 `admin_promo_days_*`, `admin_grant_role_*`, `admin_grant_days_*`) намеренно без вида: это выбор
 внутри шага, красить его незачем.
 
-Профиль: `template_friend`, `qr_friend`, `template_steam_notice`, `template_add_error`, `browser_error`,
+Профиль: `template_friend`, `own_friendlink` (голубая, иконка ссылки — как у «Френдлинка» в
+«Ошибке добавления»), `qr_friend`, `template_steam_notice`, `template_add_error`, `browser_error`,
 `browser_error_chrome`, `browser_error_edge`, `template_steam_china`, `friend_variant_pc`,
 `friend_variant_mobile`, `add_error_profile`, `add_error_friendlink`, `add_error_phone`,
 `add_friend_code`.
@@ -84,6 +85,7 @@
 | 🎮 Коды (и `Коды · CS2`, `Коды · D2`) | 5767203933843890630 |
 | 📡 Трекер (меню, список, карточка, подтверждение) | 5769443797943475946 |
 | 📨 Страница друга · ПК / · Телефон | 5769615089829160389 |
+| 🔗 Свой френдлинк | 5769548470591431771 |
 | 📷 QR-страница | 5769163860565041689 |
 | 🚨 Steam Fake Alert | 5769318599646781593 |
 | 🫂 Ошибка добавления (· Профиль / Френдлинк / Телефон) | 5769180082656518775 |
