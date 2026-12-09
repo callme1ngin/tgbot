@@ -4210,8 +4210,21 @@ bot.action('dota_not_friends', (ctx) => startDotaFlow(ctx, config.TEMPLATES.DOTA
 /* ---------- Dota 2: Fake Code TEST ---------- */
 
 // Звание выбирается кнопками: семь тиров по звёздам и отдельно Immortal со своим топом.
-// Иконки — готовые PNG в assets: '<Ранг> <звёзды>.png' и 'Immortal Top N.png'.
-const D2_TEST_RANKS = ['Herald', 'Guardian', 'Crusader', 'Archon', 'Legend', 'Ancient', 'Divine'];
+// Иконки — готовые PNG в assets: '<Ранг> <звёзды>.png' и 'Immortal Top N.png'. Подпись на кнопке —
+// английское имя и рядом русское, как в клиенте игры, чтобы оператор не сверялся с таблицей.
+const D2_TEST_RANKS = [
+  { key: 'herald', en: 'Herald', ru: 'Вестник' },
+  { key: 'guardian', en: 'Guardian', ru: 'Страж' },
+  { key: 'crusader', en: 'Crusader', ru: 'Крестоносец' },
+  { key: 'archon', en: 'Archon', ru: 'Архонт' },
+  { key: 'legend', en: 'Legend', ru: 'Легенда' },
+  { key: 'ancient', en: 'Ancient', ru: 'Древний' },
+  { key: 'divine', en: 'Divine', ru: 'Божественный' }
+];
+
+function d2RankLabel(rank) {
+  return `${rank.en} / ${rank.ru}`;
+}
 const D2_TEST_TOPS = [
   { key: '1', label: 'Top 1', file: 'Immortal Top 1.png' },
   { key: '10', label: 'Top 10', file: 'Immortal Top 10.png' },
@@ -4240,13 +4253,10 @@ async function d2IconDataUrl(file) {
 }
 
 function d2RankKeyboard() {
-  const rows = [];
+  // По одной кнопке в ряд: подписи «английское / русское» в две колонки не помещаются.
+  const rows = D2_TEST_RANKS.map((rank) => [b(d2RankLabel(rank), `d2_rank_${rank.key}`)]);
 
-  for (let i = 0; i < D2_TEST_RANKS.length; i += 2) {
-    rows.push(D2_TEST_RANKS.slice(i, i + 2).map((rank) => b(rank, `d2_rank_${rank.toLowerCase()}`)));
-  }
-
-  rows.push([b('Immortal', 'd2_rank_immortal')]);
+  rows.push([b('Immortal / Бессмертный', 'd2_rank_immortal')]);
   rows.push([b('← Назад', 'dota_menu')]);
   rows.push(homeRow());
 
@@ -4401,18 +4411,19 @@ bot.action(/^d2_rank_(?!back$)([a-z]+)$/, async (ctx) => {
     return;
   }
 
-  const name = D2_TEST_RANKS.find((item) => item.toLowerCase() === rank);
+  const found = D2_TEST_RANKS.find((item) => item.key === rank);
 
-  if (!name) {
+  if (!found) {
     await editMenu(ctx, formatStateHint(state, 'Выбери звание.'), d2RankKeyboard());
     return;
   }
 
-  state.d2Test.rank = name;
+  // В состоянии держим английское имя: из него собирается имя файла иконки.
+  state.d2Test.rank = found.en;
   state.status = 'choosing_d2_stars';
   userState.set(ctx.from.id, state);
 
-  await editMenu(ctx, formatStateHint(state, `${name}: сколько звёзд?`), d2StarsKeyboard());
+  await editMenu(ctx, formatStateHint(state, `${d2RankLabel(found)}: сколько звёзд?`), d2StarsKeyboard());
 });
 
 bot.action('d2_rank_back', async (ctx) => {
