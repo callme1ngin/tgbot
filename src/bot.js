@@ -157,6 +157,8 @@ const HTTP_TIMEOUT_MS = Number(process.env.HTTP_TIMEOUT_MS || 10000);
 // попытки вместо трёх — один таймаут не должен съедать весь бюджет сборки экрана.
 const LOAD_HTML_TIMEOUT_MS = Number(process.env.LOAD_HTML_TIMEOUT_MS || 20000);
 const LOAD_HTML_ATTEMPTS = Number(process.env.LOAD_HTML_ATTEMPTS || 2);
+// Сколько браузеру даётся на открытие страницы, когда fetch не прошёл.
+const LOAD_BROWSER_TIMEOUT_MS = Number(process.env.LOAD_BROWSER_TIMEOUT_MS || 45000);
 const MAX_REDIRECTS = Number(process.env.MAX_REDIRECTS || 3);
 const FETCH_RETRIES = Number(process.env.FETCH_RETRIES || 2);
 const FETCH_RETRY_DELAY_MS = Number(process.env.FETCH_RETRY_DELAY_MS || 500);
@@ -609,6 +611,80 @@ async function fetchWithTimeout(url, options = {}) {
 }
 
 async function loadHtml(rawUrl) {
+  try {
+    return await loadHtmlViaFetch(rawUrl);
+  } catch (error) {
+    // Часть сайтов отдаёт боту не то, что браузеру: Cloudflare возвращает 5xx на голый fetch, WAF
+    // режет небраузерный отпечаток, страница открывается только с куки и полным редиректом. Тогда
+    // грузим её тем же браузером, который снимает скриншот. Отказ проверки адреса (частная сеть,
+    // localhost) в браузер не переводим: причина не в клиенте.
+    if (!isBrowserFallbackWorth(error)) {
+      throw error;
+    }
+
+    console.warn(`loadHtml: ${error.message} — пробую браузером`);
+    return loadHtmlViaBrowser(rawUrl);
+  }
+}
+
+// HTTP-отказ или сетевая беда: сервер ответил не то или не ответил вовсе.
+//
+// В браузер переводим только те отказы, где виноват клиент: WAF режет небраузерный отпечаток (403),
+// лимит частоты (429), страница-заглушка вместо контента (503), обрыв соединения. Ошибки вида 520–524
+// — это Cloudflare не достучался до источника; браузер получит ровно то же самое, и второй заход
+// только съест срок. Проверено на живом 522: fetch и Chromium возвращают один и тот же ответ.
+function isBrowserFallbackWorth(error) {
+  const message = String(error?.message || '');
+  const status = Number(/HTTP error: (\d{3})/.exec(message)?.[1] || 0);
+
+  if (status) {
+    return [400, 403, 405, 429, 503].includes(status);
+  }
+
+  if (/страница не загрузилась за/.test(message)) {
+    return true;
+  }
+
+  return ['AbortError', 'ECONNRESET', 'ETIMEDOUT', 'UND_ERR_SOCKET'].includes(error?.name);
+}
+
+// Код ответа из нашей же ошибки: нужно, чтобы показать оператору причину, а не «не получилось».
+function httpStatusOf(error) {
+  return Number(/HTTP error: (\d{3})/.exec(String(error?.message || ''))?.[1] || 0);
+}
+
+// Браузер вместо fetch: настоящий TLS-отпечаток и User-Agent, свои куки, честные редиректы.
+// Скрипты в пуле отключены — берём разметку, а не поведение страницы, этого хватает всем экранам.
+async function loadHtmlViaBrowser(rawUrl) {
+  const url = (await assertPublicHttpUrl(rawUrl)).href;
+  const page = await browserPool.getPage();
+
+  try {
+    let response = null;
+
+    try {
+      response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: LOAD_BROWSER_TIMEOUT_MS });
+    } catch (error) {
+      throw new Error(`браузер не открыл страницу: ${page.url() || url} (${error.message})`);
+    }
+
+    const status = response ? response.status() : 0;
+
+    if (status >= 400) {
+      throw new Error(`HTTP error: ${status} на ${page.url() || url}`);
+    }
+
+    return {
+      html: await page.content(),
+      finalUrl: page.url() || url
+    };
+  } finally {
+    await browserPool.releasePage(page);
+  }
+}
+
+// Обычный путь: fetch с ручными редиректами и своим сроком на попытку.
+async function loadHtmlViaFetch(rawUrl) {
   let currentUrl = (await assertPublicHttpUrl(rawUrl)).href;
 
   for (let redirectCount = 0; redirectCount <= MAX_REDIRECTS; redirectCount++) {
@@ -653,7 +729,7 @@ async function loadHtml(rawUrl) {
     };
   }
 
-  throw new Error('Too many redirects');
+  throw new Error(`Too many redirects: ${currentUrl}`);
 }
 
 function normalizeText(value) {
@@ -5950,19 +6026,20 @@ bot.on('text', async (ctx) => {
       state.status = 'waiting_own_friendlink';
       userState.set(ctx.from.id, state);
 
+      // Оператору — причина, а не «не получилось». Код ответа говорит, что делать: 522 — сервер
+      // страницы лежит, 403 — закрыл доступ, таймаут — не успел.
+      const status = httpStatusOf(error);
+      const reason = status
+        ? `Страница не открылась: сервер ответил ${status}. Проверь ссылку или попробуй позже.`
+        : 'Не удалось собрать страницу. Отправь ссылку ещё раз.';
+
       // Меню может быть уже занято результатом или удалено — тогда правка бросает, и без этого
       // перехвата падение уходило в unhandled rejection. Оператор должен увидеть текст в любом случае.
       try {
-        await editMenu(
-          ctx,
-          formatStateHint(state, 'Не удалось собрать страницу. Отправь ссылку ещё раз.'),
-          errorKeyboard(state.template)
-        );
+        await editMenu(ctx, formatStateHint(state, reason), errorKeyboard(state.template));
       } catch (menuError) {
         console.warn('Own friendlink: меню не обновилось, отвечаю сообщением:', menuError.description || menuError.message);
-        await ctx
-          .reply(formatStateHint(state, 'Не удалось собрать страницу. Отправь ссылку ещё раз.'), { parse_mode: 'HTML' })
-          .catch(() => {});
+        await ctx.reply(formatStateHint(state, reason), { parse_mode: 'HTML' }).catch(() => {});
       }
     }
 
