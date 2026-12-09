@@ -6,8 +6,7 @@ const ROOT = process.argv[2];
 const OUT = process.argv[3];
 
 const base = fs.readFileSync(path.join(ROOT, 'assets', 'd2faketest_base.png')).toString('base64');
-const font = fs.readFileSync(path.join(ROOT, 'assets', 'Radiance_Sans.ttf')).toString('base64');
-const fallbackFont = fs.readFileSync(path.join(ROOT, 'assets', 'segoe-ui.ttf')).toString('base64');
+const font = fs.readFileSync(path.join(ROOT, 'assets', 'radiance.ttf')).toString('base64');
 
 const html = `<!DOCTYPE html>
 <html lang="ru">
@@ -21,13 +20,6 @@ const html = `<!DOCTYPE html>
   @font-face {
     font-family: "D2 Name";
     src: url(data:font/ttf;base64,${font}) format("truetype");
-    font-weight: 400;
-    font-style: normal;
-  }
-  /* Radiance — шрифт игры, но кириллицы в файле нет: русские ники идут этим запасным. */
-  @font-face {
-    font-family: "D2 Fallback";
-    src: url(data:font/ttf;base64,${fallbackFont}) format("truetype");
     font-weight: 400;
     font-style: normal;
   }
@@ -57,10 +49,9 @@ const html = `<!DOCTYPE html>
   // Ник: начало строки, базовая линия, предел ширины.
   const NAME = { x: 503, baseline: 172, maxWidth: 380 };
 
-  // Кегль и сжатие сняты с файла Radiance: высота заглавных 29 px требует 41.4 px, а «Elissa» при
-  // этом кегле выходит 86.7 px — растягиваем на 1.027, чтобы попасть в 89 px исходника.
-  const NAME_SIZE = 41.4;
-  const NAME_SQUEEZE = 1.027;
+  // Radiance Regular, 32 px, #FFFFFF, межбуквенный 1 px, вес 400 — как в игре.
+  const NAME_SIZE = 32;
+  const NAME_SPACING = 1;
 
   const bg = new Image();
   bg.src = 'data:image/png;base64,${base}';
@@ -146,17 +137,22 @@ const html = `<!DOCTYPE html>
       return;
     }
 
-    const font = NAME_SIZE + 'px "D2 Name", "D2 Fallback", Arial, Helvetica, sans-serif';
+    const font = '400 ' + NAME_SIZE + 'px "D2 Name", Arial, Helvetica, sans-serif';
     ctx.save();
     ctx.font = font;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
 
+    // Межбуквенный интервал как в игре. Если браузер его не знает — рисуем без него.
+    if ('letterSpacing' in ctx) {
+      ctx.letterSpacing = NAME_SPACING + 'px';
+    }
+
     const natural = ctx.measureText(text).width || 1;
-    let squeeze = NAME_SQUEEZE;
+    let squeeze = 1;
 
     // Длинный ник ужимаем в предел ширины, короткий не растягиваем.
-    if (natural * squeeze > NAME.maxWidth) {
+    if (natural > NAME.maxWidth) {
       squeeze = NAME.maxWidth / natural;
     }
 
@@ -182,8 +178,7 @@ const html = `<!DOCTYPE html>
     // Шрифт надо запустить явно: document.fonts.ready ждёт только те, что уже начали грузиться,
     // а canvas-текст сам загрузку не инициирует — без этого ник рисуется системным.
     if (document.fonts) {
-      await document.fonts.load(NAME_SIZE + 'px "D2 Name"', 'Elissa');
-      await document.fonts.load(NAME_SIZE + 'px "D2 Fallback"', 'Привет');
+      await document.fonts.load(NAME_SIZE + 'px "D2 Name"', 'Elissa Привет');
       await document.fonts.ready;
     }
 
