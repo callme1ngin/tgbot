@@ -149,8 +149,9 @@ browser_error_chrome / browser_error_edge
 | шапка в iframe от той же страницы + `#global_header{display:none}` | у сгенерированной страницы в `#global_actions` рядом с аккаунтом остаются `sign in / language` от исходного макета, и шапка выглядит незалогиненной |
 | стиль кнопок баннера | без темы Steam переменная `--btn-background` не задана, и кнопки вырождаются в простые ссылки; `OWN_FRIENDLINK_STYLE` даёт тёмную плашку с рамкой |
 
-Текст самого баннера остаётся страничным («You have been invited to be friends on Steam!»). Заменить —
-одна строка в генераторе страницы.
+Текст баннера бот переписывает на месте (`applyOwnBannerText`): заголовок «Invitation to connect», строка
+«You followed a valid friend invite for your own account…» и кнопки «Revoke this token» / «View my friend
+invites». Контейнер и цвета остаются страничные.
 
 Снимок — обычная страница 1280×720, шапка строится тем же `buildAddErrorHeader()`, что и в «Ошибке
 добавления».

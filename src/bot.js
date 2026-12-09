@@ -153,7 +153,7 @@ const IMAGE_RETRY_COUNT = Number(process.env.IMAGE_RETRY_COUNT || 1);
 const FULL_PAGE_CROP = Math.min(0.5, Math.max(0, Number(process.env.FULL_PAGE_CROP_PERCENT ?? 10) / 100));
 const FULL_PAGE_MAX_HEIGHT = 10000;
 const FULL_PAGE_MAX_BYTES = 9.5 * 1024 * 1024;
-const SCREENSHOT_CACHE_VERSION = 'own-friendlink-v71';const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
+const SCREENSHOT_CACHE_VERSION = 'own-friendlink-text-v72';const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
 const PROJECT_ROOT = path.join(__dirname, '..');
 const FRIENDPAGE_EXAMPLE_PATH = path.join(PROJECT_ROOT, 'assets', 'friendpage_example.png');
 const SILENTLOGO_PATH = path.join(PROJECT_ROOT, 'assets', 'silentlogo.png');
@@ -1129,10 +1129,45 @@ const OWN_FRIENDLINK_STYLE = `<style id="own_friendlink_styles">
 .invite_banner .invite_banner_actions .btn_profile_action > span{display:block;padding:0 10px;line-height:22px;font-size:12px;color:inherit;background:transparent}
 </style>`;
 
+// Текст баннера для «своего» френдлинка: тот же контейнер и те же цвета страницы, но слова про
+// собственный инвайт — как их показывает Steam, когда ссылка принадлежит тебе.
+const OWN_INVITE_TEXT = 'You followed a valid friend invite for your own account. Anyone with this URL, can become your friend, so share it thoughtfully.';
+
+function applyOwnBannerText(root) {
+  const banner =
+    root.querySelector('.priglasitelny_banner') ||
+    root.querySelector('#invite_banner') ||
+    root.querySelector('.invite_banner');
+
+  if (!banner) {
+    return;
+  }
+
+  const header = banner.querySelector('.header');
+  if (header) {
+    header.set_content('Invitation to connect');
+  }
+
+  const content = banner.querySelector('.content');
+
+  if (!content) {
+    return;
+  }
+
+  content.set_content(
+    `<p>${OWN_INVITE_TEXT}</p>`
+      + '<div class="invite_banner_actions">'
+      + '<a class="btn_profile_action btn_medium" href="#"><span>Revoke this token</span></a>'
+      + '<a class="btn_profile_action btn_medium" href="https://steamcommunity.com/my/friends/pending"><span>View my friend invites</span></a>'
+      + '</div>'
+  );
+}
+
 function injectOwnFriendlinkPage(html, finalUrl, headerHtml) {
   const root = parse(ensureBaseHrefValue(html, finalUrl));
 
   removeSteamHeaderActions(root);
+  applyOwnBannerText(root);
 
   let result = root.toString();
 
