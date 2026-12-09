@@ -12,8 +12,8 @@ const font = fs.readFileSync(path.join(ROOT, 'assets', 'radiance.ttf')).toString
 // Кегль ника и номер в модалке — подбираются по скриншоту, переопределяются переменными окружения.
 const NAME_SIZE = Number(process.env.D2_LOBBY_NAME_SIZE || 24);
 const NAME_SPACING = Number(process.env.D2_LOBBY_NAME_SPACING ?? 0);
-const ID_SIZE = Number(process.env.D2_LOBBY_ID_SIZE || 16);
-const ID_SPACING = Number(process.env.D2_LOBBY_ID_SPACING ?? 0.6);
+const ID_SIZE = Number(process.env.D2_LOBBY_ID_SIZE || 16.6);
+const ID_SPACING = Number(process.env.D2_LOBBY_ID_SPACING ?? 0.25);
 
 // Затемнение лобби: вшитые элементы на скриншоте притушены настолько, что от белого остаётся ~17%.
 // Наши элементы рисуются тем же множителем, иначе они светятся поверх тёмного фона.
@@ -63,7 +63,7 @@ const html = `<!DOCTYPE html>
 
   // Номер в модалке — он поверх затемнения, поэтому рисуется в полную силу и белым.
   const FRIEND_ID = '595321095';
-  const FRIEND_ID_BOX = { x: 984, baseline: 557 };
+  const FRIEND_ID_BOX = { x: 985, baseline: 558 };
   const FRIEND_ID_SIZE = ${ID_SIZE};
   const FRIEND_ID_SPACING = ${ID_SPACING};
   const FRIEND_ID_COLOR = '#ffffff';
