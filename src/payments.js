@@ -218,11 +218,36 @@ async function collectPaid() {
 
   for (const invoice of invoices) {
     const invoiceId = String(invoice.invoice_id || '');
-    const entry = db.invoices[invoiceId];
+    let entry = db.invoices[invoiceId];
 
-    // Чужой счёт, потерянная запись или уже выданный — пропускаем. Повторный опрос не должен
-    // продлевать подписку второй раз.
-    if (!entry || entry.credited) {
+    // Записи нет — файл состояния потеряли или подменили. Счёт всё равно наш: getInvoices отдаёт
+    // только счета этого приложения, а payload мы кладём сами. Восстанавливаем запись по нему, иначе
+    // человек заплатил бы и не получил ничего.
+    if (!entry) {
+      const parsed = /^cp:(\d+):([a-z0-9]+)$/i.exec(String(invoice.payload || ''));
+
+      if (!parsed || !tariffOf(parsed[2])) {
+        continue;
+      }
+
+      console.warn(`payments: счёт ${invoiceId} не найден в файле, восстанавливаю по payload`);
+
+      entry = {
+        userId: parsed[1],
+        tariff: parsed[2],
+        amount: String(invoice.amount || ''),
+        fiat: String(invoice.fiat || ''),
+        status: 'paid',
+        createdAt: now(),
+        credited: false,
+        recovered: true
+      };
+
+      db.invoices[invoiceId] = entry;
+    }
+
+    // Уже выдан — пропускаем: повторный опрос не должен продлевать подписку второй раз.
+    if (entry.credited) {
       continue;
     }
 
