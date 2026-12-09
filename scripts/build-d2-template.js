@@ -13,6 +13,10 @@ const font = fs.readFileSync(path.join(ROOT, 'assets', 'radiance.ttf')).toString
 const NAME_SIZE = Number(process.env.D2_NAME_SIZE || 40);
 const NAME_SPACING = Number(process.env.D2_NAME_SPACING ?? 0);
 
+// Номер друга после «FRIEND ID:». Подбирается так же — переменными окружения.
+const FRIEND_ID_SIZE = Number(process.env.D2_ID_SIZE || 15.5);
+const FRIEND_ID_SPACING = Number(process.env.D2_ID_SPACING ?? 0.65);
+
 const html = `<!DOCTYPE html>
 <html lang="ru">
 <head>
@@ -53,6 +57,13 @@ const html = `<!DOCTYPE html>
 
   // Ник: начало строки, базовая линия, предел ширины.
   const NAME = { x: 500, baseline: 173, maxWidth: 380 };
+
+  // Номер друга после «FRIEND ID:» — тот же стиль, что у вшитой надписи: тонкий, серый, с разрядкой.
+  const FRIEND_ID = '595321095';
+  const FRIEND_ID_BOX = { x: 704, baseline: 199 };
+  const FRIEND_ID_SIZE = ${FRIEND_ID_SIZE};
+  const FRIEND_ID_SPACING = ${FRIEND_ID_SPACING};
+  const FRIEND_ID_COLOR = '#d8dce4';
 
   // Radiance Regular, #FFFFFF, вес 400. Кегль и межбуквенный — как в игре.
   const NAME_SIZE = ${NAME_SIZE};
@@ -173,6 +184,24 @@ const html = `<!DOCTYPE html>
     ctx.restore();
   }
 
+  // Номер друга после «FRIEND ID:». Цифры вшитые стёрты, поэтому рисуем свои — тем же серым,
+  // с той же разрядкой, что у соседней надписи.
+  function drawFriendId() {
+    ctx.save();
+    ctx.font = '400 ' + FRIEND_ID_SIZE + 'px "D2 Name", Arial, Helvetica, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.globalAlpha = 0.94;
+
+    if ('letterSpacing' in ctx) {
+      ctx.letterSpacing = FRIEND_ID_SPACING + 'px';
+    }
+
+    ctx.fillStyle = FRIEND_ID_COLOR;
+    ctx.fillText(FRIEND_ID, FRIEND_ID_BOX.x, FRIEND_ID_BOX.baseline);
+    ctx.restore();
+  }
+
   async function render(data) {
     const values = data || {};
     await bgReady;
@@ -201,6 +230,7 @@ const html = `<!DOCTYPE html>
     }
 
     drawName(values.nick);
+    drawFriendId();
     return true;
   }
 

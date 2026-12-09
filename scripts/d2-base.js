@@ -57,7 +57,8 @@ const px = (x, y, c) => pixels[y * stride + x * channels + c];
 // Области вшитых элементов. Медаль и ник не пересекаются ни с текстом, ни с линией-разделителем.
 const RECTS = [
   { name: 'медаль', x0: 402, y0: 121, x1: 495, y1: 211, top: 118, bottom: 214 },
-  { name: 'ник', x0: 496, y0: 138, x1: 600, y1: 182, top: 135, bottom: 185 }
+  { name: 'ник', x0: 496, y0: 138, x1: 600, y1: 182, top: 135, bottom: 185 },
+  { name: 'friend id', x0: 700, y0: 184, x1: 790, y1: 202, top: 181, bottom: 205 }
 ];
 
 for (const r of RECTS) {
