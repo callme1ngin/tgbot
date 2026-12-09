@@ -4198,16 +4198,15 @@ bot.action('access_profile', async (ctx) => {
   await showAccount(ctx);
 });
 
-// Заглушка: кнопка есть, платежей ещё нет — нажатие просто закрывает «часики».
 // ── Покупка подписки ─────────────────────────────────────────────────────────────────────────────
-// Счёт живёт час; пока он не оплачен, экран показывает кнопку на оплату и проверку.
+// Счёт живёт 10 минут; пока он не оплачен, экран показывает кнопку на оплату и проверку.
 const BUY_LABEL = '💳 Подписка';
 
 function buyTariff() {
   return payments.listTariffs()[0];
 }
 
-function buyText(invoice = null) {
+function buyText(invoice = null, note = '') {
   const tariff = buyTariff();
   const lines = [];
 
@@ -4215,6 +4214,10 @@ function buyText(invoice = null) {
   // как поломка — «почему меня кинуло в другого бота».
   if (payments.NETWORK === 'testnet') {
     lines.push('⚠️ <b>Тестовая сеть.</b> Счёт откроется в @CryptoTestnetBot, деньги ненастоящие. Для боевых платежей на сервере ставится <code>CRYPTO_PAY_NETWORK=mainnet</code>.');
+  }
+
+  if (note) {
+    lines.push(note);
   }
 
   lines.push(
@@ -4258,11 +4261,50 @@ function pendingInvoiceOf(state) {
   return invoice;
 }
 
+const EXPIRED_NOTE = '⏳ <b>Счёт истёк.</b> На оплату было ' +
+  `${Math.round(payments.INVOICE_TTL / 60)} минут — создай новый, кнопка ниже.`;
+
+// Экран со счётом не должен висеть с мёртвой ссылкой: когда срок выходит, сообщение само
+// перерисовывается на «счёт истёк». Если человек уже ушёл с экрана или создал другой счёт — не
+// трогаем: сверяем номер.
+function scheduleInvoiceExpiry(ctx, invoice) {
+  const ms = invoice.expiresAt * 1000 - Date.now() + 3000;
+
+  if (!Number.isFinite(ms) || ms <= 0 || ms > 24 * 3600 * 1000) {
+    return;
+  }
+
+  const timer = setTimeout(async () => {
+    try {
+      const state = getUserState(ctx);
+
+      if (!state.cryptoInvoice || state.cryptoInvoice.invoiceId !== invoice.invoiceId) {
+        return;
+      }
+
+      state.cryptoInvoice = null;
+      userState.set(ctx.from.id, state);
+
+      await editMenu(ctx, buyText(null, EXPIRED_NOTE), buyKeyboard());
+    } catch (error) {
+      // Сообщение могли удалить, чат закрыть — это не повод сыпать в лог стек.
+      console.warn('payments: не обновил экран истёкшего счёта:', error.description || error.message);
+    }
+  }, ms);
+
+  if (typeof timer.unref === 'function') {
+    timer.unref();
+  }
+}
+
 bot.action('access_buy', async (ctx) => {
   await ctx.answerCbQuery();
 
   const state = getUserState(ctx);
-  await editMenu(ctx, buyText(pendingInvoiceOf(state)), buyKeyboard(pendingInvoiceOf(state)));
+  const alive = pendingInvoiceOf(state);
+  const note = !alive && state.cryptoInvoice ? EXPIRED_NOTE : '';
+
+  await editMenu(ctx, buyText(alive, note), buyKeyboard(alive));
 });
 
 bot.action('crypto_pay_buy', async (ctx) => {
@@ -4294,6 +4336,9 @@ bot.action('crypto_pay_buy', async (ctx) => {
   userState.set(ctx.from.id, state);
 
   await editMenu(ctx, buyText(invoice), buyKeyboard(invoice));
+
+  // Через срок экран сам скажет, что счёт истёк: ссылка на оплату к тому моменту уже мёртвая.
+  scheduleInvoiceExpiry(ctx, invoice);
 });
 
 bot.action('crypto_pay_check', async (ctx) => {
@@ -4305,11 +4350,17 @@ bot.action('crypto_pay_check', async (ctx) => {
 
   if (granted.length === 0) {
     const invoice = pendingInvoiceOf(state);
-    const note = invoice
-      ? 'Оплаты пока не вижу. Если только что заплатил — подожди полминуты и нажми ещё раз.'
-      : 'Счёт истёк. Создай новый.';
 
-    await editMenu(ctx, formatHintHtml(BUY_LABEL, note), buyKeyboard(invoice));
+    if (invoice) {
+      await editMenu(
+        ctx,
+        buyText(invoice, 'Оплаты пока не вижу. Если только что заплатил — подожди полминуты и нажми ещё раз.'),
+        buyKeyboard(invoice)
+      );
+    } else {
+      await editMenu(ctx, buyText(null, EXPIRED_NOTE), buyKeyboard());
+    }
+
     return;
   }
 
