@@ -16,6 +16,8 @@ const NAME_SPACING = Number(process.env.D2_NAME_SPACING ?? 0);
 // Номер друга после «FRIEND ID:». Подбирается так же — переменными окружения.
 const FRIEND_ID_SIZE = Number(process.env.D2_ID_SIZE || 15.5);
 const FRIEND_ID_SPACING = Number(process.env.D2_ID_SPACING ?? 0.5);
+const FRIEND_ID_STROKE = Number(process.env.D2_ID_STROKE ?? 0.1);
+const FRIEND_ID_WEIGHT = Number(process.env.D2_ID_WEIGHT ?? 400);
 
 const html = `<!DOCTYPE html>
 <html lang="ru">
@@ -64,6 +66,8 @@ const html = `<!DOCTYPE html>
   const FRIEND_ID_SIZE = ${FRIEND_ID_SIZE};
   const FRIEND_ID_SPACING = ${FRIEND_ID_SPACING};
   const FRIEND_ID_COLOR = '#c6c9cf';
+  const FRIEND_ID_STROKE = ${FRIEND_ID_STROKE};
+  const FRIEND_ID_WEIGHT = ${FRIEND_ID_WEIGHT};
 
   // Radiance Regular, #FFFFFF, вес 400. Кегль и межбуквенный — как в игре.
   const NAME_SIZE = ${NAME_SIZE};
@@ -189,7 +193,7 @@ const html = `<!DOCTYPE html>
   // кегле и дробной разрядке браузер кладёт глифы на полупиксели, и строка выглядит размытой.
   function drawFriendId() {
     ctx.save();
-    ctx.font = '400 ' + FRIEND_ID_SIZE + 'px "D2 Name", Arial, Helvetica, sans-serif';
+    ctx.font = FRIEND_ID_WEIGHT + ' ' + FRIEND_ID_SIZE + 'px "D2 Name", Arial, Helvetica, sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
 
@@ -199,12 +203,22 @@ const html = `<!DOCTYPE html>
 
     ctx.fillStyle = FRIEND_ID_COLOR;
     ctx.globalAlpha = 0.94;
+    ctx.strokeStyle = FRIEND_ID_COLOR;
+    ctx.lineWidth = FRIEND_ID_STROKE;
 
     const baseline = Math.round(FRIEND_ID_BOX.baseline);
     let position = FRIEND_ID_BOX.x;
 
     for (const digit of FRIEND_ID) {
-      ctx.fillText(digit, Math.round(position), baseline);
+      const x = Math.round(position);
+
+      // Микроподводка: у вшитых цифр края плотнее, и без неё строка кажется тоньше при том же
+      // кегле. Штрих идёт первым, заливка перекрывает его внутреннюю половину.
+      if (FRIEND_ID_STROKE > 0) {
+        ctx.strokeText(digit, x, baseline);
+      }
+
+      ctx.fillText(digit, x, baseline);
       position += ctx.measureText(digit).width + FRIEND_ID_SPACING;
     }
 
