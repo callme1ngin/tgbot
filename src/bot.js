@@ -4213,13 +4213,13 @@ bot.action('dota_not_friends', (ctx) => startDotaFlow(ctx, config.TEMPLATES.DOTA
 // Иконки — готовые PNG в assets: '<Ранг> <звёзды>.png' и 'Immortal Top N.png'. Подпись на кнопке —
 // английское имя и рядом русское, как в клиенте игры, чтобы оператор не сверялся с таблицей.
 const D2_TEST_RANKS = [
-  { key: 'herald', en: 'Herald', ru: 'Вестник' },
+  { key: 'herald', en: 'Herald', ru: 'Рекрут' },
   { key: 'guardian', en: 'Guardian', ru: 'Страж' },
-  { key: 'crusader', en: 'Crusader', ru: 'Крестоносец' },
-  { key: 'archon', en: 'Archon', ru: 'Архонт' },
+  { key: 'crusader', en: 'Crusader', ru: 'Рыцарь' },
+  { key: 'archon', en: 'Archon', ru: 'Герой' },
   { key: 'legend', en: 'Legend', ru: 'Легенда' },
-  { key: 'ancient', en: 'Ancient', ru: 'Древний' },
-  { key: 'divine', en: 'Divine', ru: 'Божественный' }
+  { key: 'ancient', en: 'Ancient', ru: 'Властелин' },
+  { key: 'divine', en: 'Divine', ru: 'Божество' }
 ];
 
 function d2RankLabel(rank) {
@@ -4256,7 +4256,7 @@ function d2RankKeyboard() {
   // По одной кнопке в ряд: подписи «английское / русское» в две колонки не помещаются.
   const rows = D2_TEST_RANKS.map((rank) => [b(d2RankLabel(rank), `d2_rank_${rank.key}`)]);
 
-  rows.push([b('Immortal / Бессмертный', 'd2_rank_immortal')]);
+  rows.push([b('Immortal / Титан', 'd2_rank_immortal')]);
   rows.push([b('← Назад', 'dota_menu')]);
   rows.push(homeRow());
 
