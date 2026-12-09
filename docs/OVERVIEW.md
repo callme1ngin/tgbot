@@ -257,11 +257,16 @@ invites». Контейнер и цвета остаются страничны�
 ## 10. Проверки и выкатка
 
 ```bash
-npm run check                     # node --check по всем модулям
+npm run check                     # node --check по всем модулям + проверка импорта
 node uitest/audit.js              # каждый callback_data имеет обработчик
 node uitest/smoke.js              # офлайн-прогон всех экранов (фейковый Telegraf)
 node uitest/access-test.js        # 32 проверки ролей и промокодов
 ```
+
+`npm run check` заканчивается `scripts/smoke.js`: бот импортируется с `SKIP_MAIN=1`, модули оплат и
+доступа проверяются на месте. Это ловит то, чего не видит `node --check` — падение на инициализации
+модуля, например `const A = `${B}``, где `B` объявлена ниже (temporal dead zone). Синтаксис валиден,
+а бот не стартует.
 
 Smoke-стенд подменяет `telegraf`, `./tracker`, `./access`, `./browser-pool` — сеть и браузер не
 нужны; `CAPTCHA_BYPASS_IDS=1` отключает капчу. Рендеры сверяются отдельно: Playwright + попиксельный
