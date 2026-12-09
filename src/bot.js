@@ -153,7 +153,8 @@ const IMAGE_RETRY_COUNT = Number(process.env.IMAGE_RETRY_COUNT || 1);
 const FULL_PAGE_CROP = Math.min(0.5, Math.max(0, Number(process.env.FULL_PAGE_CROP_PERCENT ?? 10) / 100));
 const FULL_PAGE_MAX_HEIGHT = 10000;
 const FULL_PAGE_MAX_BYTES = 9.5 * 1024 * 1024;
-const SCREENSHOT_CACHE_VERSION = 'own-friendlink-text-v72';const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
+const SCREENSHOT_CACHE_VERSION = 'own-friendlink-btnmetrics-v73';
+const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
 const PROJECT_ROOT = path.join(__dirname, '..');
 const FRIENDPAGE_EXAMPLE_PATH = path.join(PROJECT_ROOT, 'assets', 'friendpage_example.png');
 const SILENTLOGO_PATH = path.join(PROJECT_ROOT, 'assets', 'silentlogo.png');
@@ -1120,13 +1121,16 @@ function injectAddFriendErrorContent(html, finalUrl, actionsFragment, inviteBann
 // Свой френдлинк: страница фейка как есть, но с шапкой «мы в аккаунте», как в «Ошибке добавления».
 // Своя шапка страницы гасится: у сгенерированной страницы в #global_actions рядом с аккаунтом
 // остаются `sign in | language` от исходного макета, и без подмены шапка выглядит незалогиненной.
+// Кнопки баннера: только цвет и рамка. Размеры, шрифт и строчные отступы остаются страничные —
+// раньше здесь стояли padding:0, line-height:22px и font-size:12px, и кнопки сжимались до 24 px
+// в высоту при 15 px текста на самой странице.
 const OWN_FRIENDLINK_STYLE = `<style id="own_friendlink_styles">
 .priglasitelny_banner .invite_banner_actions,
-.invite_banner .invite_banner_actions{display:flex;gap:8px;margin-top:10px}
+.invite_banner .invite_banner_actions{display:flex;gap:8px;align-items:center;margin-top:10px}
 .priglasitelny_banner .invite_banner_actions .btn_profile_action,
-.invite_banner .invite_banner_actions .btn_profile_action{border:1px solid rgba(255,255,255,.22);border-radius:2px;background:rgba(25,35,47,.45);color:#e6e9ee;padding:0;line-height:1}
+.invite_banner .invite_banner_actions .btn_profile_action{border:1px solid rgba(255,255,255,.22);background:rgba(25,35,47,.45);color:#e6e9ee}
 .priglasitelny_banner .invite_banner_actions .btn_profile_action > span,
-.invite_banner .invite_banner_actions .btn_profile_action > span{display:block;padding:0 10px;line-height:22px;font-size:12px;color:inherit;background:transparent}
+.invite_banner .invite_banner_actions .btn_profile_action > span{background:transparent;color:inherit}
 </style>`;
 
 // Текст баннера для «своего» френдлинка: тот же контейнер и те же цвета страницы, но слова про
