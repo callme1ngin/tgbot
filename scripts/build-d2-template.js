@@ -8,6 +8,11 @@ const OUT = process.argv[3];
 const base = fs.readFileSync(path.join(ROOT, 'assets', 'd2faketest_base.png')).toString('base64');
 const font = fs.readFileSync(path.join(ROOT, 'assets', 'radiance.ttf')).toString('base64');
 
+// Кегль и межбуквенный ника. По умолчанию игровые 32 и 1; переопределяются переменными окружения,
+// чтобы подобрать под скриншот, не правя код.
+const NAME_SIZE = Number(process.env.D2_NAME_SIZE || 40);
+const NAME_SPACING = Number(process.env.D2_NAME_SPACING ?? 0);
+
 const html = `<!DOCTYPE html>
 <html lang="ru">
 <head>
@@ -47,11 +52,11 @@ const html = `<!DOCTYPE html>
   const RANK = { centerX: 450, bottom: 206, height: 74 };
 
   // Ник: начало строки, базовая линия, предел ширины.
-  const NAME = { x: 503, baseline: 172, maxWidth: 380 };
+  const NAME = { x: 500, baseline: 173, maxWidth: 380 };
 
-  // Radiance Regular, 32 px, #FFFFFF, межбуквенный 1 px, вес 400 — как в игре.
-  const NAME_SIZE = 32;
-  const NAME_SPACING = 1;
+  // Radiance Regular, #FFFFFF, вес 400. Кегль и межбуквенный — как в игре.
+  const NAME_SIZE = ${NAME_SIZE};
+  const NAME_SPACING = ${NAME_SPACING};
 
   const bg = new Image();
   bg.src = 'data:image/png;base64,${base}';
