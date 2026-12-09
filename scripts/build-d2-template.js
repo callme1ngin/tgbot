@@ -14,8 +14,8 @@ const NAME_SIZE = Number(process.env.D2_NAME_SIZE || 40);
 const NAME_SPACING = Number(process.env.D2_NAME_SPACING ?? 0);
 
 // Номер друга после «FRIEND ID:». Подбирается так же — переменными окружения.
-const FRIEND_ID_SIZE = Number(process.env.D2_ID_SIZE || 15);
-const FRIEND_ID_SPACING = Number(process.env.D2_ID_SPACING ?? 0.875);
+const FRIEND_ID_SIZE = Number(process.env.D2_ID_SIZE || 15.5);
+const FRIEND_ID_SPACING = Number(process.env.D2_ID_SPACING ?? 0.5);
 
 const html = `<!DOCTYPE html>
 <html lang="ru">
