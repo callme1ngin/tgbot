@@ -185,20 +185,29 @@ const html = `<!DOCTYPE html>
   }
 
   // Номер друга после «FRIEND ID:». Цифры вшитые стёрты, поэтому рисуем свои — тем же серым,
-  // с той же разрядкой, что у соседней надписи.
+  // с той же разрядкой, что у соседней надписи. Каждую цифру ставим на целый пиксель: при дробном
+  // кегле и дробной разрядке браузер кладёт глифы на полупиксели, и строка выглядит размытой.
   function drawFriendId() {
     ctx.save();
     ctx.font = '400 ' + FRIEND_ID_SIZE + 'px "D2 Name", Arial, Helvetica, sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
-    ctx.globalAlpha = 0.94;
 
     if ('letterSpacing' in ctx) {
-      ctx.letterSpacing = FRIEND_ID_SPACING + 'px';
+      ctx.letterSpacing = '0px';
     }
 
     ctx.fillStyle = FRIEND_ID_COLOR;
-    ctx.fillText(FRIEND_ID, FRIEND_ID_BOX.x, FRIEND_ID_BOX.baseline);
+    ctx.globalAlpha = 0.94;
+
+    const baseline = Math.round(FRIEND_ID_BOX.baseline);
+    let position = FRIEND_ID_BOX.x;
+
+    for (const digit of FRIEND_ID) {
+      ctx.fillText(digit, Math.round(position), baseline);
+      position += ctx.measureText(digit).width + FRIEND_ID_SPACING;
+    }
+
     ctx.restore();
   }
 
