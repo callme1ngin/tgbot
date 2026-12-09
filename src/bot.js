@@ -3015,8 +3015,9 @@ function paymentsText(page) {
 
   const list = payments.listPayments(page);
   const head =
-    `Счетов: ${stat.total} · оплачено: ${stat.paid} · ждут: ${stat.pending}\n` +
-    `Оплачено на <b>${stat.paidUsd.toFixed(2)} USD</b> (только долларовые счета)`;
+    `Счетов: ${stat.total} · оплачено: ${stat.paid} · ждут: ${stat.pending}` +
+    (stat.expired > 0 ? ` · истекли: ${stat.expired}` : '') +
+    `\nОплачено на <b>${stat.paidUsd.toFixed(2)} USD</b> (только долларовые счета)`;
   const lines = list.items.map(paymentLine);
 
   return formatHintHtml(`${PAYMENTS_LABEL} ${list.page}/${list.pages}`, [head, '', ...lines].join('\n'));
@@ -4219,7 +4220,7 @@ function buyText(invoice = null) {
   lines.push(
     `<b>${escapeHtml(tariff.title)}</b> — ${escapeHtml(tariff.amount)} ${escapeHtml(tariff.fiat)}`,
     'Оплата криптой через Crypto Bot: USDT, TON, BTC, ETH и другие.',
-    'Доступ открывается автоматически, обычно в течение минуты.'
+    `Счёт живёт ${Math.round(payments.INVOICE_TTL / 60)} минут, доступ открывается автоматически после оплаты.`
   );
 
   if (invoice) {

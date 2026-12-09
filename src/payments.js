@@ -20,8 +20,13 @@ const REQUEST_TIMEOUT_MS = Number(process.env.CRYPTO_PAY_TIMEOUT_MS || 15000);
 const DATA_DIR = process.env.PAYMENTS_DATA_DIR || path.join(__dirname, '..', 'data');
 const DATA_FILE = path.join(DATA_DIR, 'payments.json');
 
-// Счёт живёт час: за это время его либо оплачивают, либо он истекает и мы не держим мусор.
-const INVOICE_TTL_SECONDS = Number(process.env.CRYPTO_PAY_INVOICE_TTL || 3600);
+// Счёт живёт 10 минут: столько времени его можно оплатить, и ровно столько он висит в списке
+// ожидающих. Дальше Crypto Pay помечает его истёкшим, а мы это отражаем у себя.
+const INVOICE_TTL_SECONDS = Number(process.env.CRYPTO_PAY_INVOICE_TTL || 600);
+
+// Истёкшие и неоплаченные записи храним ещё несколько дней — видно, что человек пробовал и бросил, —
+// а потом убираем совсем, чтобы файл не пух от тестов.
+const KEEP_EXPIRED_SECONDS = Number(process.env.CRYPTO_PAY_KEEP_EXPIRED_DAYS || 3) * 86400;
 
 // Единственный тариф: роль воркера на 30 дней за 5 долларов. Цена в фиате — платить можно любой
 // криптой, Crypto Pay посчитает по курсу.
@@ -64,6 +69,44 @@ function listTariffs() {
   return Object.entries(TARIFFS).map(([key, value]) => ({ key, ...value }));
 }
 
+// Уборка файла: неоплаченный счёт через TTL становится истёкшим, а старые истёкшие записи удаляются.
+// Вызывается при загрузке и каждом опросе — отдельного таймера не нужно.
+async function pruneExpired() {
+  const cutoff = now();
+  let changed = false;
+
+  for (const [invoiceId, entry] of Object.entries(db.invoices)) {
+    if (entry.credited) {
+      continue;
+    }
+
+    const created = Number(entry.createdAt || 0);
+
+    if (!created) {
+      continue;
+    }
+
+    // Счёт, который Crypto Pay уже не примет, у нас тоже не должен числиться ожидающим.
+    const expiresAt = created + INVOICE_TTL_SECONDS;
+
+    if (entry.status === 'active' && expiresAt <= cutoff) {
+      entry.status = 'expired';
+      changed = true;
+    }
+
+    if (entry.status === 'expired' && expiresAt + KEEP_EXPIRED_SECONDS <= cutoff) {
+      delete db.invoices[invoiceId];
+      changed = true;
+    }
+  }
+
+  if (changed) {
+    await save();
+  }
+
+  return changed;
+}
+
 async function load() {
   try {
     const raw = await fs.readFile(DATA_FILE, 'utf8');
@@ -82,6 +125,9 @@ async function load() {
 
     db = emptyDb();
   }
+
+  // Старые неоплаченные счета помечаем истёкшими сразу при старте, а не после первого опроса.
+  await pruneExpired();
 
   return db;
 }
@@ -215,6 +261,8 @@ async function pollOnce() {
 }
 
 async function collectPaid() {
+  await pruneExpired();
+
   const result = await api('getInvoices', { status: 'paid', count: 100 });
   const invoices = Array.isArray(result?.items) ? result.items : [];
   const granted = [];
@@ -336,18 +384,21 @@ function listPayments(page = 1, perPage = 8) {
 function summary() {
   const all = Object.values(db.invoices);
   const paid = all.filter((entry) => entry.credited);
+  const pending = all.filter((entry) => !entry.credited && entry.status === 'active');
+  const expired = all.filter((entry) => !entry.credited && entry.status !== 'active');
   const usd = paid.reduce((sum, entry) => {
     const amount = Number(entry.amount || 0);
     const fiat = String(entry.fiat || '').toUpperCase();
 
-    // Склад��ваем только долларовые счета: рубли и юани в одну сумму не свести без курса.
+    // Складываем только долларовые счета: рубли и юани в одну сумму не свести без курса.
     return sum + (fiat === 'USD' ? amount : 0);
   }, 0);
 
   return {
     total: all.length,
     paid: paid.length,
-    pending: all.length - paid.length,
+    pending: pending.length,
+    expired: expired.length,
     paidUsd: Math.round(usd * 100) / 100
   };
 }
@@ -431,9 +482,11 @@ function stop() {
 module.exports = {
   NETWORK,
   POLL_MS,
+  INVOICE_TTL: INVOICE_TTL_SECONDS,
   TARIFFS,
   load,
   save,
+  pruneExpired,
   listTariffs,
   listPayments,
   summary,
