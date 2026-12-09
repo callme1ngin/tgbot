@@ -153,7 +153,7 @@ const IMAGE_RETRY_COUNT = Number(process.env.IMAGE_RETRY_COUNT || 1);
 const FULL_PAGE_CROP = Math.min(0.5, Math.max(0, Number(process.env.FULL_PAGE_CROP_PERCENT ?? 10) / 100));
 const FULL_PAGE_MAX_HEIGHT = 10000;
 const FULL_PAGE_MAX_BYTES = 9.5 * 1024 * 1024;
-const SCREENSHOT_CACHE_VERSION = 'add-error-halo-v57';const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
+const SCREENSHOT_CACHE_VERSION = 'd2-test-v58';const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
 const PROJECT_ROOT = path.join(__dirname, '..');
 const FRIENDPAGE_EXAMPLE_PATH = path.join(PROJECT_ROOT, 'assets', 'friendpage_example.png');
 const SILENTLOGO_PATH = path.join(PROJECT_ROOT, 'assets', 'silentlogo.png');
@@ -1924,6 +1924,7 @@ async function renderCanvasScreenshot({ templateName, payload }) {
         typeof window.renderProfile === 'function' ||
         typeof window.renderCS2 === 'function' ||
         typeof window.setCS2 === 'function' ||
+        typeof window.renderD2FakeTest === 'function' ||
         typeof window.renderBrowserError === 'function',
       undefined,
       { timeout: 15000 }
@@ -1951,6 +1952,7 @@ async function renderCanvasScreenshot({ templateName, payload }) {
         window.renderProfile ||
         window.renderCS2 ||
         window.setCS2 ||
+        window.renderD2FakeTest ||
         window.renderBrowserError;
 
       try {
@@ -2085,6 +2087,10 @@ function isDotaTemplate(templateName) {
     templateName === config.TEMPLATES.DOTA_NOT_FOUND ||
     templateName === config.TEMPLATES.DOTA_NOT_FRIENDS
   );
+}
+
+function isD2TestTemplate(templateName) {
+  return templateName === config.TEMPLATES.D2_FAKE_TEST;
 }
 
 // The Dota screens are plain SVG: the friend code goes into <text id="friend-id">, everything else is
@@ -2692,6 +2698,7 @@ function dotaKeyboard() {
   return {
     inline_keyboard: [
       [b('🎯 Fake Code', 'dota_fake_code')],
+      [b('🧪 Fake Code TEST', 'd2_fake_test')],
       [b('❓ Not Found', 'dota_not_found')],
       [b('🚫 Not Friends', 'dota_not_friends')],
       [b('← Назад', 'section_codes')],
@@ -2806,6 +2813,10 @@ function templateLabel(templateName) {
     return '🚫 D2 Not Friends';
   }
 
+  if (isD2TestTemplate(templateName)) {
+    return '🧪 Dota 2 · Fake Code TEST';
+  }
+
   return templateName;
 }
 
@@ -2854,6 +2865,10 @@ function templatePrompt(templateName) {
     return 'Отправь френд-код друга.';
   }
 
+  if (isD2TestTemplate(templateName)) {
+    return 'Отправь ссылку на фейк.';
+  }
+
   return 'Отправь ссылку для обработки.';
 }
 
@@ -2883,7 +2898,7 @@ function addErrorModeKeyboard() {
 // Раздел, из которого открыт экран: «← Назад» ведёт туда, а не в самый корень. Корень — это «🏠 Меню»,
 // отдельная кнопка, чтобы не приходилось угадывать, куда вернёт стрелка.
 function sectionOf(templateName) {
-  if (isCs2Template(templateName) || isDotaTemplate(templateName)) {
+  if (isCs2Template(templateName) || isDotaTemplate(templateName) || isD2TestTemplate(templateName)) {
     return 'section_codes';
   }
 
@@ -3944,6 +3959,12 @@ bot.action('again', async (ctx) => {
     return;
   }
 
+  if (isD2TestTemplate(template)) {
+    await ctx.answerCbQuery();
+    await startD2TestFlow(ctx);
+    return;
+  }
+
   if (template === config.TEMPLATES.QR_FRIEND) {
     await ctx.answerCbQuery();
 
@@ -4183,6 +4204,245 @@ bot.action('dota_menu', async (ctx) => {
 
 bot.action('dota_not_found', (ctx) => startDotaFlow(ctx, config.TEMPLATES.DOTA_NOT_FOUND));
 bot.action('dota_not_friends', (ctx) => startDotaFlow(ctx, config.TEMPLATES.DOTA_NOT_FRIENDS));
+
+/* ---------- Dota 2: Fake Code TEST ---------- */
+
+// Звание выбирается кнопками: семь тиров по звёздам и отдельно Immortal со своим топом.
+// Иконки — готовые PNG в assets: '<Ранг> <звёзды>.png' и 'Immortal Top N.png'.
+const D2_TEST_RANKS = ['Herald', 'Guardian', 'Crusader', 'Archon', 'Legend', 'Ancient', 'Divine'];
+const D2_TEST_TOPS = [
+  { key: '1', label: 'Top 1', file: 'Immortal Top 1.png' },
+  { key: '10', label: 'Top 10', file: 'Immortal Top 10.png' },
+  { key: '100', label: 'Top 100', file: 'Immortal Top 100.png' },
+  { key: '1000', label: 'Top 1000', file: 'Immortal Top 1000.png' },
+  { key: 'placed', label: 'Placed', file: 'Immortal Placed.png' }
+];
+
+const d2IconCache = new Map();
+
+async function d2IconDataUrl(file) {
+  if (d2IconCache.has(file)) {
+    return d2IconCache.get(file);
+  }
+
+  try {
+    const bytes = await fs.readFile(path.join(PROJECT_ROOT, 'assets', file));
+    const url = `data:image/png;base64,${bytes.toString('base64')}`;
+    d2IconCache.set(file, url);
+
+    return url;
+  } catch (error) {
+    console.warn(`d2 rank icon is missing: ${file}`);
+    return '';
+  }
+}
+
+function d2RankKeyboard() {
+  const rows = [];
+
+  for (let i = 0; i < D2_TEST_RANKS.length; i += 2) {
+    rows.push(D2_TEST_RANKS.slice(i, i + 2).map((rank) => b(rank, `d2_rank_${rank.toLowerCase()}`)));
+  }
+
+  rows.push([b('Immortal', 'd2_rank_immortal')]);
+  rows.push([b('← Назад', 'dota_menu')]);
+  rows.push(homeRow());
+
+  return { inline_keyboard: rows };
+}
+
+function d2StarsKeyboard() {
+  return {
+    inline_keyboard: [
+      [1, 2, 3, 4, 5].map((star) => b(`${star} ★`, `d2_star_${star}`)),
+      [b('← Назад', 'd2_rank_back')],
+      homeRow()
+    ]
+  };
+}
+
+function d2TopsKeyboard() {
+  const rows = [];
+
+  for (let i = 0; i < D2_TEST_TOPS.length; i += 2) {
+    rows.push(D2_TEST_TOPS.slice(i, i + 2).map((top) => b(top.label, `d2_top_${top.key}`)));
+  }
+
+  rows.push([b('← Назад', 'd2_rank_back')]);
+  rows.push(homeRow());
+
+  return { inline_keyboard: rows };
+}
+
+async function startD2TestFlow(ctx) {
+  const state = getUserState(ctx);
+
+  state.template = config.TEMPLATES.D2_FAKE_TEST;
+  state.d2Test = null;
+  state.status = 'waiting_d2_test_link';
+  userState.set(ctx.from.id, state);
+
+  await replaceMenu(
+    ctx,
+    formatStateHint(state, 'Отправь ссылку на фейк — возьму ник и аватар.'),
+    waitingKeyboard(state.template)
+  );
+}
+
+async function processD2TestRequest(entry) {
+  const cacheKey = screenshotCache.generateKey(
+    `${entry.nick}|${entry.avatar}|${entry.icon}`,
+    config.TEMPLATES.D2_FAKE_TEST,
+    { renderVersion: SCREENSHOT_CACHE_VERSION }
+  );
+  const cached = screenshotCache.get(cacheKey);
+
+  if (cached) {
+    return cached;
+  }
+
+  const imageBuffer = await renderCanvasScreenshot({
+    templateName: config.TEMPLATES.D2_FAKE_TEST,
+    payload: {
+      nick: entry.nick,
+      avatar: entry.avatar ? await inlineAvatar(entry.avatar) : '',
+      rank: await d2IconDataUrl(entry.icon)
+    }
+  });
+
+  screenshotCache.set(cacheKey, imageBuffer);
+  console.log(`Screenshot created for ${config.TEMPLATES.D2_FAKE_TEST}: ${entry.nick} (${entry.icon})`);
+
+  return imageBuffer;
+}
+
+async function sendD2TestResult(ctx, iconFile) {
+  const state = getUserState(ctx);
+
+  if (!state.d2Test) {
+    await startD2TestFlow(ctx);
+    return;
+  }
+
+  let progressMessage;
+
+  try {
+    progressMessage = await sendProgressMessage(ctx, iconFile.includes('Immortal') ? 'Собираю Immortal…' : 'Собираю звание…');
+
+    const taskId = `${ctx.from.id}_d2_test_${Date.now()}`;
+    const imageBuffer = await requestQueue.add(taskId, () =>
+      processD2TestRequest({
+        nick: state.d2Test.nick,
+        avatar: state.d2Test.avatar,
+        icon: iconFile
+      })
+    );
+
+    await deleteProgressMessage(ctx, progressMessage);
+
+    state.status = 'waiting_d2_test_link';
+    userState.set(ctx.from.id, state);
+
+    await sendResult(ctx, imageBuffer, {
+      label: screenTitle(state.template, state.addErrorMode),
+      keyboard: resultTemplateKeyboard(state.template)
+    });
+  } catch (error) {
+    console.error('D2 test request error:', error);
+    await deleteProgressMessage(ctx, progressMessage);
+
+    state.status = 'choosing_d2_rank';
+    userState.set(ctx.from.id, state);
+
+    await editMenu(
+      ctx,
+      formatStateHint(state, 'Не удалось собрать изображение. Выбери звание ещё раз.'),
+      d2RankKeyboard()
+    );
+  }
+}
+
+bot.action('d2_fake_test', async (ctx) => {
+  await ctx.answerCbQuery();
+  await startD2TestFlow(ctx);
+});
+
+bot.action(/^d2_rank_(?!back$)([a-z]+)$/, async (ctx) => {
+  const rank = String(ctx.match[1] || '');
+  await ctx.answerCbQuery();
+
+  const state = getUserState(ctx);
+
+  if (!state.d2Test) {
+    await startD2TestFlow(ctx);
+    return;
+  }
+
+  if (rank === 'immortal') {
+    state.status = 'choosing_d2_top';
+    userState.set(ctx.from.id, state);
+
+    await editMenu(ctx, formatStateHint(state, 'Immortal — выбери место в топе.'), d2TopsKeyboard());
+    return;
+  }
+
+  const name = D2_TEST_RANKS.find((item) => item.toLowerCase() === rank);
+
+  if (!name) {
+    await editMenu(ctx, formatStateHint(state, 'Выбери звание.'), d2RankKeyboard());
+    return;
+  }
+
+  state.d2Test.rank = name;
+  state.status = 'choosing_d2_stars';
+  userState.set(ctx.from.id, state);
+
+  await editMenu(ctx, formatStateHint(state, `${name}: сколько звёзд?`), d2StarsKeyboard());
+});
+
+bot.action('d2_rank_back', async (ctx) => {
+  await ctx.answerCbQuery();
+
+  const state = getUserState(ctx);
+
+  if (!state.d2Test) {
+    await startD2TestFlow(ctx);
+    return;
+  }
+
+  state.status = 'choosing_d2_rank';
+  userState.set(ctx.from.id, state);
+
+  await editMenu(ctx, formatStateHint(state, 'Выбери звание.'), d2RankKeyboard());
+});
+
+bot.action(/^d2_star_([1-5])$/, async (ctx) => {
+  await ctx.answerCbQuery();
+
+  const state = getUserState(ctx);
+  const star = String(ctx.match[1]);
+
+  if (!state.d2Test || !state.d2Test.rank) {
+    await startD2TestFlow(ctx);
+    return;
+  }
+
+  await sendD2TestResult(ctx, `${state.d2Test.rank} ${star}.png`);
+});
+
+bot.action(/^d2_top_(1|10|100|1000|placed)$/, async (ctx) => {
+  await ctx.answerCbQuery();
+
+  const state = getUserState(ctx);
+  const top = D2_TEST_TOPS.find((item) => item.key === String(ctx.match[1]));
+
+  if (!state.d2Test || !top) {
+    await startD2TestFlow(ctx);
+    return;
+  }
+
+  await sendD2TestResult(ctx, top.file);
+});
 
 // Nothing to render: the screen is a finished picture. Sent as a buffer, so the bot does not depend on
 // a file_id it has never seen. Kept as a named function: «Ещё раз» on the result replays exactly this.
@@ -5274,6 +5534,57 @@ bot.on('text', async (ctx) => {
         ctx,
         formatStateHint(state, 'Ошибка при добавлении кода. Отправь код друга цифрами еще раз.'),
         waitingKeyboard(state.template)
+      );
+    }
+
+    return;
+  }
+
+  // Dota 2 Fake Code TEST: ссылка даёт ник и аватар, дальше звание и звёзды кнопками.
+  if (state.status === 'waiting_d2_test_link') {
+    try {
+      await assertPublicHttpUrl(url);
+    } catch {
+      await editMenu(
+        ctx,
+        formatStateHint(state, 'Отправь действующий http/https адрес.'),
+        waitingKeyboard(state.template)
+      );
+      return;
+    }
+
+    let progressMessage;
+
+    try {
+      state.status = 'processing_d2_test_link';
+      userState.set(ctx.from.id, state);
+
+      progressMessage = await sendProgressMessage(ctx, 'Читаю профиль…');
+
+      const taskId = `${ctx.from.id}_d2_test_link_${Date.now()}`;
+      const data = await requestQueue.add(taskId, () => loadFriendPageData(url));
+
+      await deleteProgressMessage(ctx, progressMessage);
+
+      state.d2Test = {
+        nick: String(data.profileName || 'Steam User'),
+        avatar: String(data.avatarUrl || '')
+      };
+      state.status = 'choosing_d2_rank';
+      userState.set(ctx.from.id, state);
+
+      await replaceMenu(ctx, formatStateHint(state, 'Выбери звание.'), d2RankKeyboard());
+    } catch (error) {
+      console.error('D2 test link error:', error);
+      await deleteProgressMessage(ctx, progressMessage);
+
+      state.status = 'waiting_d2_test_link';
+      userState.set(ctx.from.id, state);
+
+      await editMenu(
+        ctx,
+        formatStateHint(state, 'Не удалось прочитать профиль. Отправь ссылку ещё раз.'),
+        errorKeyboard(state.template)
       );
     }
 

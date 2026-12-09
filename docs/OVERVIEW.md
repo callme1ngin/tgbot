@@ -112,9 +112,9 @@ browser_error_chrome / browser_error_edge
     📷 QR-страница                   🛡 VAC (чаттер+)        карточка профиля:
     🚨 Steam Fake Alert            ⚔️ D2 Code                  🔄 ✏️ 🗑
     🫂 Ошибка добавления             Fake Code (картинка)
-      🖥 Профиль / 🔗 Френдлинк      Not Found
-      / 📱 Телефон                  Not Friends
-    ⚠️ Ошибка браузера
+      🖥 Профиль / 🔗 Френдлинк      Fake Code TEST (ник, аватар, звание)
+      / 📱 Телефон                  Not Found
+    ⚠️ Ошибка браузера                Not Friends
       🌐 Chrome / 🌐 Edge
     🇨🇳 Steam China
 👤 Профиль (аккаунт) — серая, внизу: роль, срок, покупка, админка

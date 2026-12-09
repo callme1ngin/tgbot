@@ -23,7 +23,9 @@ module.exports = {
     CS2_BAN: 'cs2_ban',
     // Dota screens: SVG templates with one <text id="friend-id"> to fill.
     DOTA_NOT_FOUND: 'dota_not_found',
-    DOTA_NOT_FRIENDS: 'dota_not_friends'
+    DOTA_NOT_FRIENDS: 'dota_not_friends',
+    // Dota profile page with a fake code: canvas template over a finished screenshot.
+    D2_FAKE_TEST: 'd2_fake_test'
   },
 
   SELECTORS: {

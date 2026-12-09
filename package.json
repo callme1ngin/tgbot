@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node src/bot.js",
     "bundle:friendpage": "node scripts/bundle-friendpage.js",
-    "check": "node --check src/bot.js && node --check src/tracker.js && node --check src/browser-pool.js && node --check src/request-queue.js && node --check src/screenshot-cache.js && node --check src/config.js && node --check scripts/bundle-friendpage.js"
+    "build:d2": "node scripts/d2-base.js assets/d2faketest.png assets/d2faketest_base.png && node scripts/build-d2-template.js . templates/d2_fake_test.html",
+    "check": "node --check src/bot.js && node --check src/tracker.js && node --check src/browser-pool.js && node --check src/request-queue.js && node --check src/screenshot-cache.js && node --check src/config.js && node --check scripts/bundle-friendpage.js && node --check scripts/d2-base.js && node --check scripts/build-d2-template.js"
   },
   "keywords": [],
   "author": "",
