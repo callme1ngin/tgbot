@@ -58,8 +58,9 @@ const html = `<!DOCTYPE html>
   const NAME_SIZE = ${NAME_SIZE};
   const NAME_SPACING = ${NAME_SPACING};
 
-  // Медаль звания слева от ника. growDown — какая часть прироста уходит вниз при крупном звании.
-  const RANK = { centerX: 357, bottom: 154, height: 52, growDown: 0.3 };
+  // Медаль звания слева от ника. growDown — какая часть прироста уходит вниз при крупном звании,
+  // topLimit — выше этой линии медаль не поднимается.
+  const RANK = { centerX: 357, bottom: 154, height: 52, growDown: 0.9, topLimit: 70 };
 
   // Номер в модалке — он поверх затемнения, поэтому рисуется в полную силу и белым.
   const FRIEND_ID = '595321095';
@@ -140,7 +141,12 @@ const html = `<!DOCTYPE html>
     const scale = (RANK.height * factor) / box.h;
     const dw = box.w * scale;
     const dh = box.h * scale;
-    const bottom = RANK.bottom + (dh - RANK.height) * RANK.growDown;
+    let bottom = RANK.bottom + (dh - RANK.height) * RANK.growDown;
+
+    // Верх медали не должен выходить за шапку лобби.
+    if (bottom - dh < RANK.topLimit) {
+      bottom = RANK.topLimit + dh;
+    }
 
     target.drawImage(
       img,

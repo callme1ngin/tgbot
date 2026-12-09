@@ -173,7 +173,7 @@ const FULL_PAGE_CROP = Math.min(0.5, Math.max(0, Number(process.env.FULL_PAGE_CR
 const FULL_FRAME_HEIGHT = Number(process.env.FULL_FRAME_HEIGHT || 1080);
 const FULL_PAGE_MAX_HEIGHT = 10000;
 const FULL_PAGE_MAX_BYTES = 9.5 * 1024 * 1024;
-const SCREENSHOT_CACHE_VERSION = 'd2-rankscale-v82';
+const SCREENSHOT_CACHE_VERSION = 'd2-rankscale-v83';
 // Сколько ждём сборку одного экрана и отдельно второй кадр. Первое — чтобы оператор не смотрел на
 // «Собираю страницу…» бесконечно, второе — чтобы сбой второго кадра не съедал весь результат.
 const OWN_FRIENDLINK_TIMEOUT_MS = Number(process.env.OWN_FRIENDLINK_TIMEOUT_MS || 90000);
@@ -4635,8 +4635,8 @@ const D2_RANK_SCALE = {
   archon: 1.24,
   legend: 1.24,
   ancient: 1.36,
-  divine: 1.36,
-  immortal: 1.36
+  divine: 1.28,
+  immortal: 1.28
 };
 
 // Имя файла звания начинается со ступени: «Archon 4.png», «Immortal Top 100.png».

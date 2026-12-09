@@ -56,8 +56,9 @@ const html = `<!DOCTYPE html>
 
   // Медаль звания: центр по X, низ и высота — по вшитой в фон медали. Высота умножается на rankScale:
   // звания выше «Рыцаря» в игре крупнее. Крупная медаль не уходит вверх молча — половину прироста
-  // отдаём вниз (growDown), иначе крылья лезут на строку ника.
-  const RANK = { centerX: 450, bottom: 206, height: 74, growDown: 0.3 };
+  // отдаём вниз (growDown), иначе крылья лезут на строку ника. topLimit держит её в полосе шапки
+  // (светлая граница полосы проходит по y 220).
+  const RANK = { centerX: 450, bottom: 206, height: 74, growDown: 0.9, topLimit: 117 };
 
   // Ник: начало строки, базовая линия, предел ширины.
   const NAME = { x: 500, baseline: 173, maxWidth: 380 };
@@ -146,7 +147,12 @@ const html = `<!DOCTYPE html>
     const scale = (RANK.height * factor) / box.h;
     const dw = box.w * scale;
     const dh = box.h * scale;
-    const bottom = RANK.bottom + (dh - RANK.height) * RANK.growDown;
+    let bottom = RANK.bottom + (dh - RANK.height) * RANK.growDown;
+
+    // Верх медали не должен выходить за полосу шапки: иначе она растёт в заголовок.
+    if (bottom - dh < RANK.topLimit) {
+      bottom = RANK.topLimit + dh;
+    }
 
     ctx.drawImage(
       img,
