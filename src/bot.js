@@ -153,7 +153,7 @@ const IMAGE_RETRY_COUNT = Number(process.env.IMAGE_RETRY_COUNT || 1);
 const FULL_PAGE_CROP = Math.min(0.5, Math.max(0, Number(process.env.FULL_PAGE_CROP_PERCENT ?? 10) / 100));
 const FULL_PAGE_MAX_HEIGHT = 10000;
 const FULL_PAGE_MAX_BYTES = 9.5 * 1024 * 1024;
-const SCREENSHOT_CACHE_VERSION = 'own-friendlink-editprofile-v74';
+const SCREENSHOT_CACHE_VERSION = 'own-friendlink-pair-v75';
 const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
 const PROJECT_ROOT = path.join(__dirname, '..');
 const FRIENDPAGE_EXAMPLE_PATH = path.join(PROJECT_ROOT, 'assets', 'friendpage_example.png');
@@ -1840,7 +1840,8 @@ async function processRequest(url, templateName, options = {}) {
 }
 
 // Свой френдлинк: снимаем страницу по фейк-ссылке, ставим шапку того же аккаунта и правим кнопки
-// баннера. Своего баннера не добавляем — он уже есть на странице.
+// баннера. Своего баннера не добавляем — он уже есть на странице. На выходе два кадра: обрезанный
+// 1280×720 и страница целиком без нижних 10%.
 async function processOwnFriendlinkRequest(url) {
   const cacheKey = screenshotCache.generateKey(url, config.TEMPLATES.FRIENDLINK_OWN, {
     renderVersion: SCREENSHOT_CACHE_VERSION
@@ -1856,17 +1857,23 @@ async function processOwnFriendlinkRequest(url) {
   const headerHtml = await buildAddErrorHeader(pageData);
   const page = injectOwnFriendlinkPage(html, finalUrl, headerHtml);
 
-  const screenshot = await screenshotModifiedHtml(page, FRIEND_SCREENSHOT_VIEWPORT);
+  // Пара кадров, как у «Страницы друга»: обрезанный под экран и страница целиком без нижних 10%
+  // (подвал и пустое поле). Оба снимаются за один проход, второй через CDP-клип.
+  const screenshot = await screenshotModifiedHtml(page, FRIEND_SCREENSHOT_VIEWPORT, { fullPage: true });
+  const result = {
+    imageBuffer: screenshot.imageBuffer,
+    fullImageBuffer: screenshot.fullImageBuffer || null
+  };
 
   if (screenshot.hasBrokenImages) {
     console.warn(`own friendlink: broken images, skip cache for ${url}`, screenshot.brokenImages);
   } else {
-    screenshotCache.set(cacheKey, screenshot.imageBuffer);
+    screenshotCache.set(cacheKey, result);
   }
 
   console.log(`Screenshot created for ${config.TEMPLATES.FRIENDLINK_OWN}: ${url}`);
 
-  return screenshot.imageBuffer;
+  return result;
 }
 
 async function processFriendCodeRequest(pageData, friendCodeInput, templateName = config.TEMPLATES.FRIEND) {
@@ -5784,7 +5791,9 @@ bot.on('text', async (ctx) => {
       progressMessage = await sendProgressMessage(ctx, 'Собираю страницу…');
 
       const taskId = `${ctx.from.id}_own_friendlink_${Date.now()}`;
-      const imageBuffer = await requestQueue.add(taskId, () => processOwnFriendlinkRequest(url));
+      const { imageBuffer, fullImageBuffer } = await requestQueue.add(taskId, () =>
+        processOwnFriendlinkRequest(url)
+      );
 
       await deleteProgressMessage(ctx, progressMessage);
 
@@ -5793,7 +5802,8 @@ bot.on('text', async (ctx) => {
 
       await sendResult(ctx, imageBuffer, {
         label: screenTitle(state.template, state.addErrorMode),
-        keyboard: resultTemplateKeyboard(state.template)
+        keyboard: resultTemplateKeyboard(state.template),
+        fullImageBuffer
       });
     } catch (error) {
       console.error('Own friendlink error:', error);

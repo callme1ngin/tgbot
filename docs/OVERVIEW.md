@@ -156,8 +156,9 @@ browser_error_chrome / browser_error_edge
 «You followed a valid friend invite for your own account…» и кнопки «Revoke this token» / «View my friend
 invites». Контейнер и цвета остаются страничные.
 
-Снимок — обычная страница 1280×720, шапка строится тем же `buildAddErrorHeader()`, что и в «Ошибке
-добавления».
+Снимок — пара кадров, как у «Страницы друга»: обрезанный 1280×720 и страница целиком без нижних 10%
+(`fullPage: true`, второй кадр через CDP-клип). Оба уходят одним альбомом, кэшируются вместе. Шапка
+строится тем же `buildAddErrorHeader()`, что и в «Ошибке добавления».
 
 
 
