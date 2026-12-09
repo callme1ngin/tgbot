@@ -164,18 +164,17 @@ const FETCH_RETRIES = Number(process.env.FETCH_RETRIES || 2);
 const FETCH_RETRY_DELAY_MS = Number(process.env.FETCH_RETRY_DELAY_MS || 500);
 const IMAGE_LOAD_TIMEOUT_MS = Number(process.env.IMAGE_LOAD_TIMEOUT_MS || 5000);
 const IMAGE_RETRY_COUNT = Number(process.env.IMAGE_RETRY_COUNT || 1);
-// Второй кадр «страницы друга ПК» — та же страница целиком, но без нижних 10%: там подвал и пустое
-// поле. Telegram не примет фото выше 10 000 px по стороне и тяжелее 10 МБ: такой кадр пропускается
-// с записью в лог, а не роняет отправку.
-const FULL_PAGE_CROP = Math.min(0.5, Math.max(0, Number(process.env.FULL_PAGE_CROP_PERCENT ?? 10) / 100));
+// Второй кадр — не полотно во всю длину: то же окно, но выше обычного. Высота фиксированная, ширина
+// та же, что у обрезанного кадра. Telegram не примет фото выше 10 000 px по стороне и тяжелее 10 МБ:
+// такой кадр пропускается с записью в лог, а не роняет отправку.
+const FULL_FRAME_HEIGHT = Number(process.env.FULL_FRAME_HEIGHT || 1080);
 const FULL_PAGE_MAX_HEIGHT = 10000;
 const FULL_PAGE_MAX_BYTES = 9.5 * 1024 * 1024;
-const SCREENSHOT_CACHE_VERSION = 'own-friendlink-pair-v76';
+const SCREENSHOT_CACHE_VERSION = 'own-friendlink-tallframe-v77';
 // Сколько ждём сборку одного экрана и отдельно второй кадр. Первое — чтобы оператор не смотрел на
 // «Собираю страницу…» бесконечно, второе — чтобы сбой второго кадра не съедал весь результат.
 const OWN_FRIENDLINK_TIMEOUT_MS = Number(process.env.OWN_FRIENDLINK_TIMEOUT_MS || 90000);
-const FULL_PAGE_TIMEOUT_MS = Number(process.env.FULL_PAGE_TIMEOUT_MS || 25000);
-const FULL_PAGE_CDP_TIMEOUT_MS = Number(process.env.FULL_PAGE_CDP_TIMEOUT_MS || 12000);
+const FULL_PAGE_TIMEOUT_MS = Number(process.env.FULL_PAGE_TIMEOUT_MS || 20000);
 const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
 const PROJECT_ROOT = path.join(__dirname, '..');
 const FRIENDPAGE_EXAMPLE_PATH = path.join(PROJECT_ROOT, 'assets', 'friendpage_example.png');
@@ -1550,70 +1549,35 @@ function pngAverage(buffer) {
   };
 }
 
-// Второй кадр: страница целиком без нижних FULL_PAGE_CROP. Режем не картинку после съёмки, а сразу
-// область съёмки — clip не перекладывает страницу, в отличие от смены высоты вьюпорта.
-//
-// Клип через CDP — быстрый путь, но на странице с большой шапкой в iframe (srcdoc ~900 KB) и одном
-// ядре он может тянуться десятками секунд. Первый облом запоминается: дальше сразу идём через вьюпорт,
-// чтобы не платить срок клипа на каждой сборке.
-let clipIsSlow = false;
-
-async function captureFullPage(page, viewport) {
+// Второй кадр: та же страница, но окно выше обычного — фиксированная высота вместо полотна во всю
+// длину. Снимается растянутым вьюпортом: это один обычный скриншот, без CDP-клипа и без расчёта
+// высоты страницы. Выше страницы кадр не растёт — лишнее пустое поле под ней не снимаем.
+async function captureTallFrame(page, viewport) {
   const height = await page.evaluate(() => document.documentElement.scrollHeight);
-  const clipHeight = Math.max(1, Math.round(height * (1 - FULL_PAGE_CROP)));
+  const target = Math.max(viewport.height + 1, Math.min(FULL_FRAME_HEIGHT, Math.round(height)));
 
-  if (clipHeight > FULL_PAGE_MAX_HEIGHT) {
-    console.warn(`full page is ${clipHeight}px tall, over the ${FULL_PAGE_MAX_HEIGHT}px Telegram limit: skipped`);
+  if (target > FULL_PAGE_MAX_HEIGHT) {
+    console.warn(`второй кадр ${target}px, больше лимита Telegram ${FULL_PAGE_MAX_HEIGHT}px: пропущен`);
     return null;
   }
 
-  let buffer = null;
-
-  if (!clipIsSlow) {
-    try {
-      buffer = await withDeadline('CDP-клип', FULL_PAGE_CDP_TIMEOUT_MS, () => captureViaClip(page, viewport, clipHeight));
-    } catch (error) {
-      clipIsSlow = true;
-      console.warn(`CDP clip failed (${error.message}) — дальше второй кадр снимается через вьюпорт`);
-    }
-  }
+  const buffer = await captureViaViewport(page, viewport, target);
 
   if (!buffer || buffer.length === 0) {
-    buffer = await captureViaViewport(page, viewport, clipHeight);
-  }
-
-  if (!buffer || buffer.length === 0) {
-    console.warn('full page frame came back empty: skipped');
+    console.warn('второй кадр вышел пустым: пропущен');
     return null;
   }
 
   if (buffer.length > FULL_PAGE_MAX_BYTES) {
-    console.warn(`full page is ${(buffer.length / 1024 / 1024).toFixed(1)} MB, over the Telegram photo limit: skipped`);
+    console.warn(`второй кадр ${(buffer.length / 1024 / 1024).toFixed(1)} MB, больше лимита фото Telegram: пропущен`);
     return null;
   }
 
   return buffer;
 }
 
-async function captureViaClip(page, viewport, clipHeight) {
-  const session = await page.context().newCDPSession(page);
-
-  try {
-    const shot = await session.send('Page.captureScreenshot', {
-      format: 'png',
-      clip: { x: 0, y: 0, width: viewport.width, height: clipHeight, scale: 1 },
-      captureBeyondViewport: true
-    });
-
-    return Buffer.from(shot.data, 'base64');
-  } finally {
-    await session.detach().catch(() => {});
-  }
-}
-
-// Запасной путь. Вьюпорт растягивается на нужную высоту, снимается обычный кадр, вьюпорт
-// возвращается. Для страниц с position: fixed это сдвинуло бы шапку — здесь её нет.
-async function captureViaViewport(page, viewport, clipHeight) {
+// Вьюпорт растягивается на нужную высоту, снимается обычный кадр, вьюпорт возвращается.
+async function captureViaViewport(page, viewport, height) {
   let previous = viewport;
 
   try {
@@ -1623,12 +1587,11 @@ async function captureViaViewport(page, viewport, clipHeight) {
   }
 
   try {
-    console.warn(`full page: клип не вышел, снимаю через вьюпорт ${viewport.width}×${clipHeight}`);
-    await page.setViewportSize({ width: viewport.width, height: clipHeight });
+    await page.setViewportSize({ width: viewport.width, height });
 
     return await page.screenshot({ type: 'png' });
   } catch (error) {
-    console.warn('viewport capture failed too:', error.message);
+    console.warn(`второй кадр не снялся (${viewport.width}×${height}):`, error.message);
     return null;
   } finally {
     await page.setViewportSize(previous).catch(() => {});
@@ -1803,10 +1766,10 @@ async function screenshotModifiedHtml(html, viewport = DEFAULT_SCREENSHOT_VIEWPO
     if (options.fullPage) {
       try {
         fullImageBuffer = await withDeadline('Второй кадр', FULL_PAGE_TIMEOUT_MS, () =>
-          captureFullPage(page, viewport)
+          captureTallFrame(page, viewport)
         );
       } catch (error) {
-        console.warn('full page frame skipped:', error.message);
+        console.warn('второй кадр пропущен:', error.message);
         fullImageBuffer = null;
       }
     }
