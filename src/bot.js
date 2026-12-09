@@ -4123,11 +4123,19 @@ function buyTariff() {
 
 function buyText(invoice = null) {
   const tariff = buyTariff();
-  const lines = [
+  const lines = [];
+
+  // Тестовая сеть открывает @CryptoTestnetBot: предупреждаем прямо на экране, иначе это выглядит
+  // как поломка — «почему меня кинуло в другого бота».
+  if (payments.NETWORK === 'testnet') {
+    lines.push('⚠️ <b>Тестовая сеть.</b> Счёт откроется в @CryptoTestnetBot, деньги ненастоящие. Для боевых платежей на сервере ставится <code>CRYPTO_PAY_NETWORK=mainnet</code>.');
+  }
+
+  lines.push(
     `<b>${escapeHtml(tariff.title)}</b> — ${escapeHtml(tariff.amount)} ${escapeHtml(tariff.fiat)}`,
     'Оплата криптой через Crypto Bot: USDT, TON, BTC, ETH и другие.',
     'Доступ открывается автоматически, обычно в течение минуты.'
-  ];
+  );
 
   if (invoice) {
     lines.push(`Счёт <code>${escapeHtml(invoice.invoiceId)}</code> ждёт оплаты.`);
@@ -4138,12 +4146,13 @@ function buyText(invoice = null) {
 
 function buyKeyboard(invoice = null) {
   const rows = [];
+  const suffix = payments.NETWORK === 'testnet' ? ' (тест)' : '';
 
   if (invoice && invoice.url) {
-    rows.push([{ text: `💳 Оплатить ${invoice.amount} ${invoice.fiat}`, url: invoice.url }]);
+    rows.push([{ text: `💳 Оплатить ${invoice.amount} ${invoice.fiat}${suffix}`, url: invoice.url }]);
     rows.push([b('🔄 Я оплатил', 'crypto_pay_check')]);
   } else {
-    rows.push([b(`💳 Купить · ${buyTariff().amount} ${buyTariff().fiat}`, 'crypto_pay_buy')]);
+    rows.push([b(`💳 Купить · ${buyTariff().amount} ${buyTariff().fiat}${suffix}`, 'crypto_pay_buy')]);
   }
 
   rows.push([b('← Назад', 'access_profile')]);

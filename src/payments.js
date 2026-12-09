@@ -8,6 +8,9 @@
 const fs = require('fs').promises;
 const path = require('path');
 
+// Сеть берётся строго из CRYPTO_PAY_NETWORK. По умолчанию — testnet: если переменную забыли на
+// боевом сервере, счёт уедет в @CryptoTestnetBot и никто не заплатит настоящих денег. Поэтому в
+// тестнете экран покупки об этом предупреждает, а в лог при старте пишется сеть и имя приложения.
 const NETWORK = String(process.env.CRYPTO_PAY_NETWORK || 'testnet').toLowerCase() === 'mainnet'
   ? 'mainnet'
   : 'testnet';
@@ -327,6 +330,22 @@ function start(onPaid) {
 
   timer = setInterval(tick, POLL_MS);
   console.log(`payments: ${NETWORK}, опрос каждые ${POLL_MS} ms, тарифов ${Object.keys(TARIFFS).length}`);
+
+  if (NETWORK === 'testnet') {
+    console.warn('payments: ТЕСТОВАЯ СЕТЬ — счета уходят в @CryptoTestnetBot, деньги ненастоящие. Для боевых: CRYPTO_PAY_NETWORK=mainnet');
+  }
+
+  // Проверяем, что токен действительно от этой сети: токен тестнета на mainnet отбивается, и лучше
+  // узнать об этом в логе при старте, чем из «платёжная система не ответила» у покупателя.
+  api('getMe')
+    .then((me) => {
+      const name = me?.name || me?.app_id || 'приложение';
+      console.log(`payments: токен принят — ${name} (${NETWORK})`);
+    })
+    .catch((error) => {
+      console.warn(`payments: токен не подошёл к сети ${NETWORK} (${error.message}) — проверь CRYPTO_PAY_TOKEN и CRYPTO_PAY_NETWORK`);
+    });
+
   tick();
 
   return true;
