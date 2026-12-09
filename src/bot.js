@@ -153,7 +153,7 @@ const IMAGE_RETRY_COUNT = Number(process.env.IMAGE_RETRY_COUNT || 1);
 const FULL_PAGE_CROP = Math.min(0.5, Math.max(0, Number(process.env.FULL_PAGE_CROP_PERCENT ?? 10) / 100));
 const FULL_PAGE_MAX_HEIGHT = 10000;
 const FULL_PAGE_MAX_BYTES = 9.5 * 1024 * 1024;
-const SCREENSHOT_CACHE_VERSION = 'own-friendlink-v70';const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
+const SCREENSHOT_CACHE_VERSION = 'own-friendlink-v71';const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
 const PROJECT_ROOT = path.join(__dirname, '..');
 const FRIENDPAGE_EXAMPLE_PATH = path.join(PROJECT_ROOT, 'assets', 'friendpage_example.png');
 const SILENTLOGO_PATH = path.join(PROJECT_ROOT, 'assets', 'silentlogo.png');
@@ -1117,13 +1117,31 @@ function injectAddFriendErrorContent(html, finalUrl, actionsFragment, inviteBann
   );
 }
 
-// Свой френдлинк: та же страница, что пришла по ссылке, плюс баннер приглашения. Ни затемнения, ни
-// окна здесь нет: шапка и профиль на странице уже принадлежат одному аккаунту — тому, чья это ссылка.
-function injectOwnInviteBanner(html, finalUrl, bannerFragment) {
-  const root = parse(ensureBaseHrefValue(html, finalUrl));
-  injectInviteBanner(root, bannerFragment);
+// Свой френдлинк: страница фейка как есть, но с шапкой «мы в аккаунте», как в «Ошибке добавления».
+// Своя шапка страницы гасится: у сгенерированной страницы в #global_actions рядом с аккаунтом
+// остаются `sign in | language` от исходного макета, и без подмены шапка выглядит незалогиненной.
+const OWN_FRIENDLINK_STYLE = `<style id="own_friendlink_styles">
+.priglasitelny_banner .invite_banner_actions,
+.invite_banner .invite_banner_actions{display:flex;gap:8px;margin-top:10px}
+.priglasitelny_banner .invite_banner_actions .btn_profile_action,
+.invite_banner .invite_banner_actions .btn_profile_action{border:1px solid rgba(255,255,255,.22);border-radius:2px;background:rgba(25,35,47,.45);color:#e6e9ee;padding:0;line-height:1}
+.priglasitelny_banner .invite_banner_actions .btn_profile_action > span,
+.invite_banner .invite_banner_actions .btn_profile_action > span{display:block;padding:0 10px;line-height:22px;font-size:12px;color:inherit;background:transparent}
+</style>`;
 
-  return root.toString();
+function injectOwnFriendlinkPage(html, finalUrl, headerHtml) {
+  const root = parse(ensureBaseHrefValue(html, finalUrl));
+
+  removeSteamHeaderActions(root);
+
+  let result = root.toString();
+
+  if (headerHtml) {
+    result = result.replace(/<body([^>]*)>/i, (match) => `${match}${headerHtml}`);
+    result = injectBeforeHeadEnd(result, '<style>#global_header{display:none!important}</style>');
+  }
+
+  return injectBeforeHeadEnd(result, OWN_FRIENDLINK_STYLE);
 }
 
 function injectSteamChinaProfileCard(html, cardFragment) {
@@ -1768,8 +1786,8 @@ async function processRequest(url, templateName, options = {}) {
   return result;
 }
 
-// Свой френдлинк: снимаем страницу по фейк-ссылке и добавляем сверху баннер приглашения. Ни
-// затемнения, ни модалки — только страница и баннер, как в жизни.
+// Свой френдлинк: снимаем страницу по фейк-ссылке, ставим шапку того же аккаунта и правим кнопки
+// баннера. Своего баннера не добавляем — он уже есть на странице.
 async function processOwnFriendlinkRequest(url) {
   const cacheKey = screenshotCache.generateKey(url, config.TEMPLATES.FRIENDLINK_OWN, {
     renderVersion: SCREENSHOT_CACHE_VERSION
@@ -1781,8 +1799,9 @@ async function processOwnFriendlinkRequest(url) {
   }
 
   const { html, finalUrl } = await loadHtml(url);
-  const banner = await loadFragment('invite-banner-own.html');
-  const page = injectOwnInviteBanner(html, finalUrl, banner);
+  const pageData = parseFriendTemplateData(html, finalUrl, url);
+  const headerHtml = await buildAddErrorHeader(pageData);
+  const page = injectOwnFriendlinkPage(html, finalUrl, headerHtml);
 
   const screenshot = await screenshotModifiedHtml(page, FRIEND_SCREENSHOT_VIEWPORT);
 
