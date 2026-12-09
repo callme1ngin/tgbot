@@ -14,8 +14,8 @@ const NAME_SIZE = Number(process.env.D2_NAME_SIZE || 40);
 const NAME_SPACING = Number(process.env.D2_NAME_SPACING ?? 0);
 
 // Номер друга после «FRIEND ID:». Подбирается так же — переменными окружения.
-const FRIEND_ID_SIZE = Number(process.env.D2_ID_SIZE || 15.5);
-const FRIEND_ID_SPACING = Number(process.env.D2_ID_SPACING ?? 0.65);
+const FRIEND_ID_SIZE = Number(process.env.D2_ID_SIZE || 15);
+const FRIEND_ID_SPACING = Number(process.env.D2_ID_SPACING ?? 0.875);
 
 const html = `<!DOCTYPE html>
 <html lang="ru">
@@ -63,7 +63,7 @@ const html = `<!DOCTYPE html>
   const FRIEND_ID_BOX = { x: 704, baseline: 199 };
   const FRIEND_ID_SIZE = ${FRIEND_ID_SIZE};
   const FRIEND_ID_SPACING = ${FRIEND_ID_SPACING};
-  const FRIEND_ID_COLOR = '#d8dce4';
+  const FRIEND_ID_COLOR = '#c6c9cf';
 
   // Radiance Regular, #FFFFFF, вес 400. Кегль и межбуквенный — как в игре.
   const NAME_SIZE = ${NAME_SIZE};
