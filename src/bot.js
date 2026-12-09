@@ -153,7 +153,7 @@ const IMAGE_RETRY_COUNT = Number(process.env.IMAGE_RETRY_COUNT || 1);
 const FULL_PAGE_CROP = Math.min(0.5, Math.max(0, Number(process.env.FULL_PAGE_CROP_PERCENT ?? 10) / 100));
 const FULL_PAGE_MAX_HEIGHT = 10000;
 const FULL_PAGE_MAX_BYTES = 9.5 * 1024 * 1024;
-const SCREENSHOT_CACHE_VERSION = 'own-friendlink-btnmetrics-v73';
+const SCREENSHOT_CACHE_VERSION = 'own-friendlink-editprofile-v74';
 const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
 const PROJECT_ROOT = path.join(__dirname, '..');
 const FRIENDPAGE_EXAMPLE_PATH = path.join(PROJECT_ROOT, 'assets', 'friendpage_example.png');
@@ -1168,11 +1168,24 @@ function applyOwnBannerText(root) {
   );
 }
 
+// Свой аккаунт в профиле не приглашает в друзья: вместо ряда «Add Friend · награда · предметы · меню»
+// остаётся одна кнопка «Edit Profile», как у себя на странице.
+function applyOwnProfileActions(root) {
+  const rows = root.querySelectorAll('.profile_header_actions');
+
+  for (const row of rows) {
+    row.set_content(
+      '<a class="btn_profile_action btn_medium" href="#"><span>Edit Profile</span></a>'
+    );
+  }
+}
+
 function injectOwnFriendlinkPage(html, finalUrl, headerHtml) {
   const root = parse(ensureBaseHrefValue(html, finalUrl));
 
   removeSteamHeaderActions(root);
   applyOwnBannerText(root);
+  applyOwnProfileActions(root);
 
   let result = root.toString();
 

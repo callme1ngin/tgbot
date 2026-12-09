@@ -150,6 +150,7 @@ browser_error_chrome / browser_error_edge
 |---|---|
 | шапка в iframe от той же страницы + `#global_header{display:none}` | у сгенерированной страницы в `#global_actions` рядом с аккаунтом остаются `sign in / language` от исходного макета, и шапка выглядит незалогиненной |
 | стиль кнопок баннера | без темы Steam переменная `--btn-background` не задана, и кнопки вырождаются в простые ссылки; `OWN_FRIENDLINK_STYLE` даёт тёмную плашку с рамкой. Размеры, шрифт и строчные отступы не трогаются — свои `padding`/`line-height`/`font-size` сжимали кнопки до 24 px против 32 px страничных |
+| ряд кнопок профиля | `.profile_header_actions` переписывается в одну кнопку `Edit Profile`: у себя в профиле нет ни «Add Friend», ни награды, ни предметов, ни меню (`applyOwnProfileActions`) |
 
 Текст баннера бот переписывает на месте (`applyOwnBannerText`): заголовок «Invitation to connect», строка
 «You followed a valid friend invite for your own account…» и кнопки «Revoke this token» / «View my friend
