@@ -164,16 +164,13 @@ const FETCH_RETRIES = Number(process.env.FETCH_RETRIES || 2);
 const FETCH_RETRY_DELAY_MS = Number(process.env.FETCH_RETRY_DELAY_MS || 500);
 const IMAGE_LOAD_TIMEOUT_MS = Number(process.env.IMAGE_LOAD_TIMEOUT_MS || 5000);
 const IMAGE_RETRY_COUNT = Number(process.env.IMAGE_RETRY_COUNT || 1);
-// Второй кадр. У «Страницы друга · ПК» и Steam China — полотно во всю страницу без нижних 10%
-// (`captureFullPage`). У своего френдлинка — та же высота, но снятая обычным кадром (`captureOwnFrame`).
-// FULL_FRAME_HEIGHT перекрывает расчёт для своего френдлинка: 0 — считать по странице.
+// Второй кадр пары: вся страница без нижних FULL_PAGE_CROP_PERCENT. Один путь на все парные экраны.
 // Telegram не примет фото выше 10 000 px по стороне и тяжелее 10 МБ: такой кадр пропускается с
 // записью в лог, а не роняет отправку.
 const FULL_PAGE_CROP = Math.min(0.5, Math.max(0, Number(process.env.FULL_PAGE_CROP_PERCENT ?? 10) / 100));
-const FULL_FRAME_HEIGHT = Number(process.env.FULL_FRAME_HEIGHT || 0);
 const FULL_PAGE_MAX_HEIGHT = 10000;
 const FULL_PAGE_MAX_BYTES = 9.5 * 1024 * 1024;
-const SCREENSHOT_CACHE_VERSION = 'own-friendlink-ownframe-v78';
+const SCREENSHOT_CACHE_VERSION = 'own-friendlink-samepair-v79';
 // Сколько ждём сборку одного экрана и отдельно второй кадр. Первое — чтобы оператор не смотрел на
 // «Собираю страницу…» бесконечно, второе — чтобы сбой второго кадра не съедал весь результат.
 const OWN_FRIENDLINK_TIMEOUT_MS = Number(process.env.OWN_FRIENDLINK_TIMEOUT_MS || 90000);
@@ -1553,10 +1550,11 @@ function pngAverage(buffer) {
   };
 }
 
-// Второй кадр — два разных поведения, и они не должны перетекать друг в друга.
+// Второй кадр: вся страница без нижних FULL_PAGE_CROP. Так снимают «Страница друга · ПК», Steam China
+// и свой френдлинк — одно поведение, одна и та же высота на одной и той же странице.
 //
-// «Страница друга · ПК» и Steam China снимают полотно во всю страницу без нижних FULL_PAGE_CROP:
-// через CDP-клип за пределами вьюпорта, потому что page.screenshot({ clip }) режет по вьюпорту.
+// Клип через CDP: page.screenshot({ clip }) режет по вьюпорту и отдаёт кадр высотой вьюпорта. Если
+// сессия не поднялась или клип не уложился в срок — снимаем растянутым вьюпортом, высота та же.
 let clipIsSlow = false;
 
 async function captureFullPage(page, viewport) {
@@ -1590,34 +1588,6 @@ async function captureFullPage(page, viewport) {
 
   if (buffer.length > FULL_PAGE_MAX_BYTES) {
     console.warn(`full page is ${(buffer.length / 1024 / 1024).toFixed(1)} MB, over the Telegram photo limit: skipped`);
-    return null;
-  }
-
-  return buffer;
-}
-
-// Свой френдлинк: та же высота, что даёт «Страница друга · ПК» — страница минус те же 10%. Снимается
-// растянутым вьюпортом: CDP-клип на странице с шапкой в iframe на одном ядре тянется десятками секунд,
-// а тут нужен один обычный кадр. FULL_FRAME_HEIGHT (если задан) перекрывает расчёт.
-async function captureOwnFrame(page, viewport) {
-  const height = await page.evaluate(() => document.documentElement.scrollHeight);
-  const byPage = Math.round(height * (1 - FULL_PAGE_CROP));
-  const target = Math.max(viewport.height + 1, FULL_FRAME_HEIGHT > 0 ? FULL_FRAME_HEIGHT : byPage);
-
-  if (target > FULL_PAGE_MAX_HEIGHT) {
-    console.warn(`второй кадр ${target}px, больше лимита Telegram ${FULL_PAGE_MAX_HEIGHT}px: пропущен`);
-    return null;
-  }
-
-  const buffer = await captureViaViewport(page, viewport, target);
-
-  if (!buffer || buffer.length === 0) {
-    console.warn('второй кадр вышел пустым: пропущен');
-    return null;
-  }
-
-  if (buffer.length > FULL_PAGE_MAX_BYTES) {
-    console.warn(`второй кадр ${(buffer.length / 1024 / 1024).toFixed(1)} MB, больше лимита фото Telegram: пропущен`);
     return null;
   }
 
@@ -1823,19 +1793,13 @@ async function screenshotModifiedHtml(html, viewport = DEFAULT_SCREENSHOT_VIEWPO
     // Второй кадр снимается с этой же страницы: отдельный setContent стоил бы второй загрузки и
     // второго ожидания картинок. Обрезанный кадр идёт первым — он снимается до любых изменений вьюпорта.
     //
-    // Путь зависит от экрана: «Страница друга · ПК» и Steam China берут полотно целиком (`fullPage`),
-    // свой френдлинк — кадр по высоте страницы минус те же 10% (`ownFrame`). Оба — надстройка: не
-    // снялись, повисли или вышли за лимиты Telegram — уходит один обрезанный кадр.
+    // Один путь на все парные экраны — страница друга, Steam China, свой френдлинк. Он же надстройка:
+    // не снялся, повис или вышел за лимиты Telegram — уходит один обрезанный кадр.
     let fullImageBuffer = null;
-    const secondShot = options.fullPage
-      ? () => captureFullPage(page, viewport)
-      : options.ownFrame
-        ? () => captureOwnFrame(page, viewport)
-        : null;
 
-    if (secondShot) {
+    if (options.fullPage) {
       try {
-        fullImageBuffer = await withDeadline('Второй кадр', FULL_PAGE_TIMEOUT_MS, secondShot);
+        fullImageBuffer = await withDeadline('Второй кадр', FULL_PAGE_TIMEOUT_MS, () => captureFullPage(page, viewport));
       } catch (error) {
         console.warn('второй кадр пропущен:', error.message);
         fullImageBuffer = null;
@@ -2097,7 +2061,7 @@ async function processOwnFriendlinkRequest(url) {
 
   // Пара кадров, как у «Страницы друга»: обрезанный под экран и страница целиком без нижних 10%
   // (подвал и пустое поле). Оба снимаются за один проход, второй через CDP-клип.
-  const screenshot = await screenshotModifiedHtml(page, FRIEND_SCREENSHOT_VIEWPORT, { ownFrame: true });
+  const screenshot = await screenshotModifiedHtml(page, FRIEND_SCREENSHOT_VIEWPORT, { fullPage: true });
   step('кадры сняты');
 
   const result = {
