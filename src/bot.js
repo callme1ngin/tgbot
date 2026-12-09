@@ -173,12 +173,17 @@ const FULL_PAGE_CROP = Math.min(0.5, Math.max(0, Number(process.env.FULL_PAGE_CR
 const FULL_FRAME_HEIGHT = Number(process.env.FULL_FRAME_HEIGHT || 1080);
 const FULL_PAGE_MAX_HEIGHT = 10000;
 const FULL_PAGE_MAX_BYTES = 9.5 * 1024 * 1024;
-const SCREENSHOT_CACHE_VERSION = 'd2-rankscale-v83';
+const SCREENSHOT_CACHE_VERSION = 'own-friendlink-hd-v84';
 // Сколько ждём сборку одного экрана и отдельно второй кадр. Первое — чтобы оператор не смотрел на
 // «Собираю страницу…» бесконечно, второе — чтобы сбой второго кадра не съедал весь результат.
 const OWN_FRIENDLINK_TIMEOUT_MS = Number(process.env.OWN_FRIENDLINK_TIMEOUT_MS || 90000);
 const FULL_PAGE_TIMEOUT_MS = Number(process.env.FULL_PAGE_TIMEOUT_MS || 20000);
 const FULL_PAGE_CDP_TIMEOUT_MS = Number(process.env.FULL_PAGE_CDP_TIMEOUT_MS || 12000);
+// Третий кадр своего френдлинка: та же страница в широком окне.
+const HD_VIEWPORT = {
+  width: Number(process.env.HD_SCREENSHOT_WIDTH || 1920),
+  height: Number(process.env.HD_SCREENSHOT_HEIGHT || 1080)
+};
 const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
 const PROJECT_ROOT = path.join(__dirname, '..');
 const FRIENDPAGE_EXAMPLE_PATH = path.join(PROJECT_ROOT, 'assets', 'friendpage_example.png');
@@ -1667,6 +1672,52 @@ async function captureViaViewport(page, viewport, height) {
   }
 }
 
+// Кадр в другом окне: та же страница, другой размер вьюпорта. Ширина меняется, поэтому страница
+// перекладывается по-своему — это и нужно широкому кадру.
+async function captureWindow(page, viewport, size) {
+  const width = Number(size.width);
+  const height = Number(size.height);
+
+  if (!width || !height) {
+    return null;
+  }
+
+  if (height > FULL_PAGE_MAX_HEIGHT) {
+    console.warn(`широкий кадр ${width}×${height}, больше лимита Telegram: пропущен`);
+    return null;
+  }
+
+  let previous = viewport;
+
+  try {
+    previous = page.viewportSize() || viewport;
+  } catch {
+    previous = viewport;
+  }
+
+  try {
+    await page.setViewportSize({ width, height });
+    const buffer = await page.screenshot({ type: 'png' });
+
+    if (!buffer || buffer.length === 0) {
+      console.warn(`широкий кадр ${width}×${height} вышел пустым: пропущен`);
+      return null;
+    }
+
+    if (buffer.length > FULL_PAGE_MAX_BYTES) {
+      console.warn(`широкий кадр ${(buffer.length / 1024 / 1024).toFixed(1)} MB, больше лимита фото Telegram: пропущен`);
+      return null;
+    }
+
+    return buffer;
+  } catch (error) {
+    console.warn(`широкий кадр не снялся (${width}×${height}):`, error.message);
+    return null;
+  } finally {
+    await page.setViewportSize(previous).catch(() => {});
+  }
+}
+
 async function screenshotModifiedHtml(html, viewport = DEFAULT_SCREENSHOT_VIEWPORT, options = {}) {
   const page = await browserPool.getPage();
 
@@ -1846,9 +1897,25 @@ async function screenshotModifiedHtml(html, viewport = DEFAULT_SCREENSHOT_VIEWPO
       }
     }
 
+    // Третий кадр — та же страница в широком окне (1920×1080). Он не зависит от второго: не вышел —
+    // альбом уйдёт двумя, как раньше.
+    let extraImageBuffer = null;
+
+    if (options.extraViewport) {
+      try {
+        extraImageBuffer = await withDeadline('Широкий кадр', FULL_PAGE_TIMEOUT_MS, () =>
+          captureWindow(page, viewport, options.extraViewport)
+        );
+      } catch (error) {
+        console.warn('широкий кадр пропущен:', error.message);
+        extraImageBuffer = null;
+      }
+    }
+
     return {
       imageBuffer,
       fullImageBuffer,
+      extraImageBuffer,
       hasBrokenImages: brokenImages.length > 0,
       brokenImages
     };
@@ -2100,13 +2167,17 @@ async function processOwnFriendlinkRequest(url) {
   step('страница собрана');
 
   // Пара кадров, как у «Страницы друга»: обрезанный под экран и страница целиком без нижних 10%
-  // (подвал и пустое поле). Оба снимаются за один проход, второй через CDP-клип.
-  const screenshot = await screenshotModifiedHtml(page, FRIEND_SCREENSHOT_VIEWPORT, { ownFrame: true });
+  // (подвал и пустое поле). Третий — та же страница в окне 1920×1080. Все снимаются за один проход.
+  const screenshot = await screenshotModifiedHtml(page, FRIEND_SCREENSHOT_VIEWPORT, {
+    ownFrame: true,
+    extraViewport: HD_VIEWPORT
+  });
   step('кадры сняты');
 
   const result = {
     imageBuffer: screenshot.imageBuffer,
-    fullImageBuffer: screenshot.fullImageBuffer || null
+    fullImageBuffer: screenshot.fullImageBuffer || null,
+    extraImageBuffer: screenshot.extraImageBuffer || null
   };
 
   if (screenshot.hasBrokenImages) {
@@ -3636,7 +3707,7 @@ async function replaceMenuWithPhoto(ctx, photoPath, caption, replyMarkup) {
 
 // Результат — одно сообщение: картинка с подписью и кнопками. Экран ожидания под ней больше не нужен,
 // поэтому он удаляется: в чате остаётся только то, что оператор заберёт.
-async function sendResult(ctx, imageBuffer, { label, status = '✅ Готово', keyboard, fullImageBuffer = null }) {
+async function sendResult(ctx, imageBuffer, { label, status = '✅ Готово', keyboard, fullImageBuffer = null, extraImageBuffer = null }) {
   const state = getUserState(ctx);
   const oldChatId = state.chatId;
   const oldMessageId = state.menuMessageId;
@@ -3650,21 +3721,20 @@ async function sendResult(ctx, imageBuffer, { label, status = '✅ Готово'
 
   const caption = formatHintRaw(label, line);
   const replyMarkup = ui.decorateInline(keyboard);
+  // Кадров может быть два или три: обрезанный, второй по высоте и, у своего френдлинка, широкий.
+  const photos = [imageBuffer, fullImageBuffer, extraImageBuffer].filter(Boolean);
   let message;
 
-  if (fullImageBuffer) {
-    // Два кадра одним сообщением — альбом. У альбома не бывает reply_markup, поэтому подпись и
+  if (photos.length > 1) {
+    // Несколько кадров одним сообщением — альбом. У альбома не бывает reply_markup, поэтому подпись и
     // кнопки идут отдельным сообщением сразу под ним; его и запоминаем как меню.
     let album = null;
 
     try {
-      album = await ctx.replyWithMediaGroup([
-        { type: 'photo', media: { source: imageBuffer } },
-        { type: 'photo', media: { source: fullImageBuffer } }
-      ]);
+      album = await ctx.replyWithMediaGroup(photos.map((buffer) => ({ type: 'photo', media: { source: buffer } })));
     } catch (error) {
       // Альбом может не пройти целиком (высота, вес, соотношение сторон). Тогда отдаём хотя бы
-      // обрезанный кадр: оператор не должен остаться без результата из-за второго снимка.
+      // обрезанный кадр: оператор не должен остаться без результата из-за остальных снимков.
       console.warn('album failed, sending the cropped shot alone:', error.description || error.message);
     }
 
@@ -6060,7 +6130,7 @@ bot.on('text', async (ctx) => {
       progressMessage = await sendProgressMessage(ctx, 'Собираю страницу…');
 
       const taskId = `${ctx.from.id}_own_friendlink_${Date.now()}`;
-      const { imageBuffer, fullImageBuffer } = await withDeadline(
+      const { imageBuffer, fullImageBuffer, extraImageBuffer } = await withDeadline(
         'Свой френдлинк',
         OWN_FRIENDLINK_TIMEOUT_MS,
         () => requestQueue.add(taskId, () => processOwnFriendlinkRequest(url))
@@ -6074,7 +6144,8 @@ bot.on('text', async (ctx) => {
       await sendResult(ctx, imageBuffer, {
         label: screenTitle(state.template, state.addErrorMode),
         keyboard: resultTemplateKeyboard(state.template),
-        fullImageBuffer
+        fullImageBuffer,
+        extraImageBuffer
       });
     } catch (error) {
       console.error('Own friendlink error:', error?.stack || error);
