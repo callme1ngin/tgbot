@@ -25,7 +25,9 @@ module.exports = {
     DOTA_NOT_FOUND: 'dota_not_found',
     DOTA_NOT_FRIENDS: 'dota_not_friends',
     // Dota profile page with a fake code: canvas template over a finished screenshot.
-    D2_FAKE_TEST: 'd2_fake_test'
+    D2_FAKE_TEST: 'd2_fake_test',
+    // The same fake code, but the lobby screen with the Add Friend dialog.
+    D2_FAKE_CODE_LOBBY: 'd2_fake_code_lobby'
   },
 
   SELECTORS: {

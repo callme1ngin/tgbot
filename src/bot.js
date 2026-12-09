@@ -153,7 +153,7 @@ const IMAGE_RETRY_COUNT = Number(process.env.IMAGE_RETRY_COUNT || 1);
 const FULL_PAGE_CROP = Math.min(0.5, Math.max(0, Number(process.env.FULL_PAGE_CROP_PERCENT ?? 10) / 100));
 const FULL_PAGE_MAX_HEIGHT = 10000;
 const FULL_PAGE_MAX_BYTES = 9.5 * 1024 * 1024;
-const SCREENSHOT_CACHE_VERSION = 'd2-id-stroke-v67';const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
+const SCREENSHOT_CACHE_VERSION = 'd2-lobby-v68';const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
 const PROJECT_ROOT = path.join(__dirname, '..');
 const FRIENDPAGE_EXAMPLE_PATH = path.join(PROJECT_ROOT, 'assets', 'friendpage_example.png');
 const SILENTLOGO_PATH = path.join(PROJECT_ROOT, 'assets', 'silentlogo.png');
@@ -1925,6 +1925,7 @@ async function renderCanvasScreenshot({ templateName, payload }) {
         typeof window.renderCS2 === 'function' ||
         typeof window.setCS2 === 'function' ||
         typeof window.renderD2FakeTest === 'function' ||
+        typeof window.renderD2Lobby === 'function' ||
         typeof window.renderBrowserError === 'function',
       undefined,
       { timeout: 15000 }
@@ -1953,6 +1954,7 @@ async function renderCanvasScreenshot({ templateName, payload }) {
         window.renderCS2 ||
         window.setCS2 ||
         window.renderD2FakeTest ||
+        window.renderD2Lobby ||
         window.renderBrowserError;
 
       try {
@@ -4292,7 +4294,7 @@ async function startD2TestFlow(ctx) {
 async function processD2TestRequest(entry) {
   const cacheKey = screenshotCache.generateKey(
     `${entry.nick}|${entry.avatar}|${entry.icon}`,
-    config.TEMPLATES.D2_FAKE_TEST,
+    `d2_pair`,
     { renderVersion: SCREENSHOT_CACHE_VERSION }
   );
   const cached = screenshotCache.get(cacheKey);
@@ -4301,19 +4303,30 @@ async function processD2TestRequest(entry) {
     return cached;
   }
 
-  const imageBuffer = await renderCanvasScreenshot({
+  // Один и тот же ник, аватар и звание нужны двум экранам: странице профиля и лобби с окном
+  // «Add Friend». Отдаём оба кадра сразу, отправка собирает их в один альбом.
+  const payload = {
+    nick: entry.nick,
+    avatar: entry.avatar ? await inlineAvatar(entry.avatar) : '',
+    rank: await d2IconDataUrl(entry.icon)
+  };
+
+  const profile = await renderCanvasScreenshot({
     templateName: config.TEMPLATES.D2_FAKE_TEST,
-    payload: {
-      nick: entry.nick,
-      avatar: entry.avatar ? await inlineAvatar(entry.avatar) : '',
-      rank: await d2IconDataUrl(entry.icon)
-    }
+    payload
   });
 
-  screenshotCache.set(cacheKey, imageBuffer);
-  console.log(`Screenshot created for ${config.TEMPLATES.D2_FAKE_TEST}: ${entry.nick} (${entry.icon})`);
+  const lobby = await renderCanvasScreenshot({
+    templateName: config.TEMPLATES.D2_FAKE_CODE_LOBBY,
+    payload
+  });
 
-  return imageBuffer;
+  const result = { profile, lobby };
+  screenshotCache.set(cacheKey, result);
+
+  console.log(`Screenshot created for ${config.TEMPLATES.D2_FAKE_TEST}: ${entry.nick} (${entry.icon}) + lobby`);
+
+  return result;
 }
 
 async function sendD2TestResult(ctx, iconFile) {
@@ -4330,7 +4343,7 @@ async function sendD2TestResult(ctx, iconFile) {
     progressMessage = await sendProgressMessage(ctx, iconFile.includes('Immortal') ? 'Собираю Immortal…' : 'Собираю звание…');
 
     const taskId = `${ctx.from.id}_d2_test_${Date.now()}`;
-    const imageBuffer = await requestQueue.add(taskId, () =>
+    const { profile, lobby } = await requestQueue.add(taskId, () =>
       processD2TestRequest({
         nick: state.d2Test.nick,
         avatar: state.d2Test.avatar,
@@ -4343,9 +4356,11 @@ async function sendD2TestResult(ctx, iconFile) {
     state.status = 'waiting_d2_test_link';
     userState.set(ctx.from.id, state);
 
-    await sendResult(ctx, imageBuffer, {
+    // Два кадра одним сообщением: страница профиля и лобби с окном друзей.
+    await sendResult(ctx, profile, {
       label: screenTitle(state.template, state.addErrorMode),
-      keyboard: resultTemplateKeyboard(state.template)
+      keyboard: resultTemplateKeyboard(state.template),
+      fullImageBuffer: lobby
     });
   } catch (error) {
     console.error('D2 test request error:', error);

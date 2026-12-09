@@ -1,10 +1,28 @@
-// Чистая основа d2faketest: стираем вшитую медаль и ник. Фон здесь — вертикальный градиент,
-// поэтому каждый столбец внутри области тянем по вертикали от чистого пикселя сверху к чистому снизу.
+// Чистые основы D2: профиль и лобби. Стираем вшитые элементы, фон добираем интерполяцией.
+//   node scripts/d2-base.js <исходник> <результат> <profile|lobby>
 const fs = require('fs');
 const zlib = require('zlib');
 
 const SRC = process.argv[2];
 const OUT = process.argv[3];
+const KIND = process.argv[4] || 'profile';
+
+// У каждого прямоугольника своё направление заливки: где фон — вертикальный градиент, тянем по
+// вертикали, где однородная стена — по горизонтали.
+const RECTS = {
+  profile: [
+    { name: 'медаль', x0: 402, y0: 121, x1: 495, y1: 211, top: 118, bottom: 214, dir: 'v' },
+    { name: 'ник', x0: 496, y0: 138, x1: 600, y1: 182, top: 135, bottom: 185, dir: 'v' },
+    { name: 'friend id', x0: 700, y0: 184, x1: 790, y1: 202, top: 181, bottom: 205, dir: 'v' }
+  ],
+  lobby: [
+    { name: 'аватар', x0: 40, y0: 108, x1: 97, y1: 165, left: 37, right: 100, dir: 'h' },
+    { name: 'ник', x0: 114, y0: 118, x1: 172, y1: 140, left: 111, right: 175, dir: 'h' },
+    { name: 'медаль', x0: 322, y0: 93, x1: 392, y1: 157, left: 319, right: 395, dir: 'h' },
+    { name: 'нижний аватар', x0: 48, y0: 1002, x1: 89, y1: 1043, left: 45, right: 92, dir: 'h' },
+    { name: 'friend id', x0: 982, y0: 540, x1: 1068, y1: 562, left: 979, right: 1071, dir: 'h' }
+  ]
+}[KIND];
 
 const buf = fs.readFileSync(SRC);
 let pos = 8;
@@ -54,28 +72,26 @@ for (let y = 0; y < height; y++) {
 
 const px = (x, y, c) => pixels[y * stride + x * channels + c];
 
-// Области вшитых элементов. Медаль и ник не пересекаются ни с текстом, ни с линией-разделителем.
-const RECTS = [
-  { name: 'медаль', x0: 402, y0: 121, x1: 495, y1: 211, top: 118, bottom: 214 },
-  { name: 'ник', x0: 496, y0: 138, x1: 600, y1: 182, top: 135, bottom: 185 },
-  { name: 'friend id', x0: 700, y0: 184, x1: 790, y1: 202, top: 181, bottom: 205 }
-];
-
 for (const r of RECTS) {
-  const top = r.top;
-  const bottom = r.bottom;
-
-  for (let x = r.x0; x <= r.x1; x++) {
-    for (let y = r.y0; y <= r.y1; y++) {
-      const t = (y - top) / (bottom - top);
-
+  for (let y = r.y0; y <= r.y1; y++) {
+    for (let x = r.x0; x <= r.x1; x++) {
       for (let c = 0; c < channels; c++) {
-        pixels[y * stride + x * channels + c] = Math.round(px(x, top, c) * (1 - t) + px(x, bottom, c) * t);
+        let value;
+
+        if (r.dir === 'v') {
+          const t = (y - r.top) / (r.bottom - r.top);
+          value = px(x, r.top, c) * (1 - t) + px(x, r.bottom, c) * t;
+        } else {
+          const t = (x - r.left) / (r.right - r.left);
+          value = px(r.left, y, c) * (1 - t) + px(r.right, y, c) * t;
+        }
+
+        pixels[y * stride + x * channels + c] = Math.round(value);
       }
     }
   }
 
-  console.log(`${r.name}: стёрто ${r.x1 - r.x0 + 1}x${r.y1 - r.y0 + 1}`);
+  console.log(`${r.name}: стёрто ${r.x1 - r.x0 + 1}x${r.y1 - r.y0 + 1} (${r.dir})`);
 }
 
 function crc32(data) {
