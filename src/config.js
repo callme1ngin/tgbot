@@ -27,7 +27,9 @@ module.exports = {
     // Dota profile page with a fake code: canvas template over a finished screenshot.
     D2_FAKE_TEST: 'd2_fake_test',
     // The same fake code, but the lobby screen with the Add Friend dialog.
-    D2_FAKE_CODE_LOBBY: 'd2_fake_code_lobby'
+    D2_FAKE_CODE_LOBBY: 'd2_fake_code_lobby',
+    // Own friend link: the fake page plus the "Invitation to connect" banner, no dialog.
+    FRIENDLINK_OWN: 'friendlink_own'
   },
 
   SELECTORS: {

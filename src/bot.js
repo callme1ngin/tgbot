@@ -153,7 +153,7 @@ const IMAGE_RETRY_COUNT = Number(process.env.IMAGE_RETRY_COUNT || 1);
 const FULL_PAGE_CROP = Math.min(0.5, Math.max(0, Number(process.env.FULL_PAGE_CROP_PERCENT ?? 10) / 100));
 const FULL_PAGE_MAX_HEIGHT = 10000;
 const FULL_PAGE_MAX_BYTES = 9.5 * 1024 * 1024;
-const SCREENSHOT_CACHE_VERSION = 'd2-lobby-id-v69';const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
+const SCREENSHOT_CACHE_VERSION = 'own-friendlink-v70';const HEALTH_PORT = Number(process.env.PORT || process.env.HEALTH_PORT || 3000);
 const PROJECT_ROOT = path.join(__dirname, '..');
 const FRIENDPAGE_EXAMPLE_PATH = path.join(PROJECT_ROOT, 'assets', 'friendpage_example.png');
 const SILENTLOGO_PATH = path.join(PROJECT_ROOT, 'assets', 'silentlogo.png');
@@ -1117,6 +1117,15 @@ function injectAddFriendErrorContent(html, finalUrl, actionsFragment, inviteBann
   );
 }
 
+// Свой френдлинк: та же страница, что пришла по ссылке, плюс баннер приглашения. Ни затемнения, ни
+// окна здесь нет: шапка и профиль на странице уже принадлежат одному аккаунту — тому, чья это ссылка.
+function injectOwnInviteBanner(html, finalUrl, bannerFragment) {
+  const root = parse(ensureBaseHrefValue(html, finalUrl));
+  injectInviteBanner(root, bannerFragment);
+
+  return root.toString();
+}
+
 function injectSteamChinaProfileCard(html, cardFragment) {
   const root = parse(html);
   const target =
@@ -1757,6 +1766,35 @@ async function processRequest(url, templateName, options = {}) {
 
   console.log(`Screenshot created for ${templateName}: ${url}`);
   return result;
+}
+
+// Свой френдлинк: снимаем страницу по фейк-ссылке и добавляем сверху баннер приглашения. Ни
+// затемнения, ни модалки — только страница и баннер, как в жизни.
+async function processOwnFriendlinkRequest(url) {
+  const cacheKey = screenshotCache.generateKey(url, config.TEMPLATES.FRIENDLINK_OWN, {
+    renderVersion: SCREENSHOT_CACHE_VERSION
+  });
+  const cached = screenshotCache.get(cacheKey);
+
+  if (cached) {
+    return cached;
+  }
+
+  const { html, finalUrl } = await loadHtml(url);
+  const banner = await loadFragment('invite-banner-own.html');
+  const page = injectOwnInviteBanner(html, finalUrl, banner);
+
+  const screenshot = await screenshotModifiedHtml(page, FRIEND_SCREENSHOT_VIEWPORT);
+
+  if (screenshot.hasBrokenImages) {
+    console.warn(`own friendlink: broken images, skip cache for ${url}`, screenshot.brokenImages);
+  } else {
+    screenshotCache.set(cacheKey, screenshot.imageBuffer);
+  }
+
+  console.log(`Screenshot created for ${config.TEMPLATES.FRIENDLINK_OWN}: ${url}`);
+
+  return screenshot.imageBuffer;
 }
 
 async function processFriendCodeRequest(pageData, friendCodeInput, templateName = config.TEMPLATES.FRIEND) {
@@ -2632,6 +2670,7 @@ function profileKeyboard() {
   return {
     inline_keyboard: [
       [b('📨 Страница друга', 'template_friend')],
+      [b('🔗 Свой френдлинк', 'own_friendlink')],
       [b('📷 QR-страница', 'qr_friend')],
       [b('🚨 Steam Fake Alert', 'template_steam_notice')],
       [b('🫂 Ошибка добавления', 'template_add_error')],
@@ -2819,6 +2858,10 @@ function templateLabel(templateName) {
     return '🧪 Dota 2 · Fake Code TEST';
   }
 
+  if (templateName === config.TEMPLATES.FRIENDLINK_OWN) {
+    return '🔗 Свой френдлинк';
+  }
+
   return templateName;
 }
 
@@ -2868,6 +2911,10 @@ function templatePrompt(templateName) {
   }
 
   if (isD2TestTemplate(templateName)) {
+    return 'Отправь ссылку на фейк.';
+  }
+
+  if (templateName === config.TEMPLATES.FRIENDLINK_OWN) {
     return 'Отправь ссылку на фейк.';
   }
 
@@ -3967,6 +4014,12 @@ bot.action('again', async (ctx) => {
     return;
   }
 
+  if (template === config.TEMPLATES.FRIENDLINK_OWN) {
+    await ctx.answerCbQuery();
+    await startOwnFriendlinkFlow(ctx);
+    return;
+  }
+
   if (template === config.TEMPLATES.QR_FRIEND) {
     await ctx.answerCbQuery();
 
@@ -4081,6 +4134,26 @@ bot.action('browser_error_com', async (ctx) => {
 bot.action('template_friend', (ctx) => selectTemplate(ctx, config.TEMPLATES.FRIEND));
 bot.action('template_add_error', (ctx) => selectTemplate(ctx, config.TEMPLATES.ADD_ERROR));
 bot.action('template_steam_china', (ctx) => selectTemplate(ctx, config.TEMPLATES.STEAM_CHINA));
+
+// Свой френдлинк: один шаг — ссылка. Страница берётся по ней же, баннер приглашения добавляется сверху.
+async function startOwnFriendlinkFlow(ctx) {
+  const state = getUserState(ctx);
+
+  state.template = config.TEMPLATES.FRIENDLINK_OWN;
+  state.status = 'waiting_own_friendlink';
+  userState.set(ctx.from.id, state);
+
+  await replaceMenu(
+    ctx,
+    formatStateHint(state, 'Отправь ссылку на фейк.'),
+    waitingKeyboard(state.template)
+  );
+}
+
+bot.action('own_friendlink', async (ctx) => {
+  await ctx.answerCbQuery();
+  await startOwnFriendlinkFlow(ctx);
+});
 
 async function selectFriendVariant(ctx, templateName) {
   const state = getUserState(ctx);
@@ -5610,6 +5683,56 @@ bot.on('text', async (ctx) => {
       await editMenu(
         ctx,
         formatStateHint(state, 'Не удалось прочитать профиль. Отправь ссылку ещё раз.'),
+        errorKeyboard(state.template)
+      );
+    }
+
+    return;
+  }
+
+  // Свой френдлинк: один шаг — ссылка, дальше страница с баннером.
+  if (state.status === 'waiting_own_friendlink') {
+    try {
+      await assertPublicHttpUrl(url);
+    } catch {
+      await editMenu(
+        ctx,
+        formatStateHint(state, 'Отправь действующий http/https адрес.'),
+        waitingKeyboard(state.template)
+      );
+      return;
+    }
+
+    let progressMessage;
+
+    try {
+      state.status = 'processing_own_friendlink';
+      userState.set(ctx.from.id, state);
+
+      progressMessage = await sendProgressMessage(ctx, 'Собираю страницу…');
+
+      const taskId = `${ctx.from.id}_own_friendlink_${Date.now()}`;
+      const imageBuffer = await requestQueue.add(taskId, () => processOwnFriendlinkRequest(url));
+
+      await deleteProgressMessage(ctx, progressMessage);
+
+      state.status = 'waiting_own_friendlink';
+      userState.set(ctx.from.id, state);
+
+      await sendResult(ctx, imageBuffer, {
+        label: screenTitle(state.template, state.addErrorMode),
+        keyboard: resultTemplateKeyboard(state.template)
+      });
+    } catch (error) {
+      console.error('Own friendlink error:', error);
+      await deleteProgressMessage(ctx, progressMessage);
+
+      state.status = 'waiting_own_friendlink';
+      userState.set(ctx.from.id, state);
+
+      await editMenu(
+        ctx,
+        formatStateHint(state, 'Не удалось собрать страницу. Отправь ссылку ещё раз.'),
         errorKeyboard(state.template)
       );
     }

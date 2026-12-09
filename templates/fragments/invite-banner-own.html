@@ -1,0 +1,44 @@
+<div class="invite_banner" id="invite_banner" style="display: block;">
+  <div class="invite_ctn">
+    <div class="header">
+      Invitation to connect
+    </div>
+    <div class="content">
+      <p>You followed a valid friend invite for your own account. Anyone with this URL, can become your friend, so share it thoughtfully.</p>
+      <div class="invite_banner_actions">
+        <a class="btn_profile_action btn_medium" href="#" onclick="RevokeInviteToken(); return false;">
+          <span>Revoke this token</span>
+        </a>
+        <a class="btn_profile_action btn_medium" href="https://steamcommunity.com/my/friends/pending">
+          <span>View my friend invites</span>
+        </a>
+      </div>
+    </div>
+  </div>
+  <!-- Кнопки баннера красим сами: на страницах без темы Steam не задаёт --btn-background, и кнопки
+       вырождаются в простые ссылки. Цвета сняты с исходного баннера. Стиль лежит внутри #invite_banner,
+       потому что вставляется только этот узел. -->
+  <style>
+  #invite_banner .invite_banner_actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  #invite_banner .invite_banner_actions .btn_profile_action {
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 2px;
+    background: rgba(25, 35, 47, 0.45);
+    color: #e6e9ee;
+    padding: 0;
+    line-height: 1;
+  }
+  #invite_banner .invite_banner_actions .btn_profile_action > span {
+    display: block;
+    padding: 0 10px;
+    line-height: 22px;
+    font-size: 12px;
+    color: inherit;
+    background: transparent;
+  }
+  </style>
+</div>
