@@ -10,6 +10,8 @@
 
     "access_profile": { "icon": "", "style": "" },
     "access_buy": { "icon": "", "style": "success" },
+    "crypto_pay_buy": { "icon": "", "style": "success" },
+    "crypto_pay_check": { "icon": "", "style": "primary" },
     "access_admin": { "icon": "", "style": "" },
     "admin_panel": { "icon": "", "style": "" },
     "admin_promo_new": { "icon": "", "style": "primary" },

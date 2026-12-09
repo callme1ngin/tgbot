@@ -8,6 +8,7 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 const config = require('./config');
 const tracker = require('./tracker');
+const payments = require('./payments');
 const access = require('./access');
 const captcha = require('./captcha');
 const ui = require('./ui');
@@ -77,7 +78,7 @@ bot.use(async (ctx, next) => {
 // обработчиками, поэтому новый раздел нельзя случайно открыть, забыв про гейт.
 const NO_ACCESS_TEXT =
   'Доступ закрыт: подписка не активна. Открой «👤 Профиль» — там статус и покупка.';
-const PUBLIC_CALLBACKS = new Set(['root_menu', 'access_profile', 'access_buy']);
+const PUBLIC_CALLBACKS = new Set(['root_menu', 'access_profile', 'access_buy', 'crypto_pay_buy', 'crypto_pay_check']);
 
 bot.use(async (ctx, next) => {
   const userId = ctx.from?.id;
@@ -3982,7 +3983,8 @@ function startHealthServer() {
       browser: browserPool.getStats(),
       tracker: tracker.status(),
       captcha: captcha.stats(),
-      access: access.status()
+      access: access.status(),
+      payments: payments.status()
     }));
   });
 
@@ -4111,9 +4113,121 @@ bot.action('access_profile', async (ctx) => {
 });
 
 // Заглушка: кнопка есть, платежей ещё нет — нажатие просто закрывает «часики».
+// ── Покупка подписки ─────────────────────────────────────────────────────────────────────────────
+// Счёт живёт час; пока он не оплачен, экран показывает кнопку на оплату и проверку.
+const BUY_LABEL = '💳 Подписка';
+
+function buyTariff() {
+  return payments.listTariffs()[0];
+}
+
+function buyText(invoice = null) {
+  const tariff = buyTariff();
+  const lines = [
+    `<b>${escapeHtml(tariff.title)}</b> — ${escapeHtml(tariff.amount)} ${escapeHtml(tariff.fiat)}`,
+    'Оплата криптой через Crypto Bot: USDT, TON, BTC, ETH и другие.',
+    'Доступ открывается автоматически, обычно в течение минуты.'
+  ];
+
+  if (invoice) {
+    lines.push(`Счёт <code>${escapeHtml(invoice.invoiceId)}</code> ждёт оплаты.`);
+  }
+
+  return formatHintHtml(BUY_LABEL, lines.join('\n'));
+}
+
+function buyKeyboard(invoice = null) {
+  const rows = [];
+
+  if (invoice && invoice.url) {
+    rows.push([{ text: `💳 Оплатить ${invoice.amount} ${invoice.fiat}`, url: invoice.url }]);
+    rows.push([b('🔄 Я оплатил', 'crypto_pay_check')]);
+  } else {
+    rows.push([b(`💳 Купить · ${buyTariff().amount} ${buyTariff().fiat}`, 'crypto_pay_buy')]);
+  }
+
+  rows.push([b('← Назад', 'access_profile')]);
+
+  return { inline_keyboard: rows };
+}
+
+// Счета, которые ещё ждут оплаты, помним в состоянии: после «Я оплатил» экран надо перерисовать,
+// а не создавать второй счёт.
+function pendingInvoiceOf(state) {
+  const invoice = state.cryptoInvoice;
+
+  if (!invoice || !invoice.expiresAt || invoice.expiresAt <= Math.floor(Date.now() / 1000)) {
+    return null;
+  }
+
+  return invoice;
+}
+
 bot.action('access_buy', async (ctx) => {
   await ctx.answerCbQuery();
+
+  const state = getUserState(ctx);
+  await editMenu(ctx, buyText(pendingInvoiceOf(state)), buyKeyboard(pendingInvoiceOf(state)));
 });
+
+bot.action('crypto_pay_buy', async (ctx) => {
+  const state = getUserState(ctx);
+
+  // Повторное нажатие не создаёт второй счёт: пока старый жив, отдаём его.
+  const existing = pendingInvoiceOf(state);
+
+  if (existing) {
+    await ctx.answerCbQuery();
+    await editMenu(ctx, buyText(existing), buyKeyboard(existing));
+    return;
+  }
+
+  await ctx.answerCbQuery('Создаю счёт…');
+
+  const invoice = await payments.createInvoice(ctx.from.id, buyTariff().key);
+
+  if (!invoice.ok) {
+    const reason = invoice.reason === 'api'
+      ? 'Платёжная система не ответила. Попробуй ещё раз через минуту.'
+      : 'Этот тариф сейчас недоступен.';
+
+    await editMenu(ctx, formatHintHtml(BUY_LABEL, reason), buyKeyboard());
+    return;
+  }
+
+  state.cryptoInvoice = invoice;
+  userState.set(ctx.from.id, state);
+
+  await editMenu(ctx, buyText(invoice), buyKeyboard(invoice));
+});
+
+bot.action('crypto_pay_check', async (ctx) => {
+  await ctx.answerCbQuery('Проверяю оплату…');
+
+  const state = getUserState(ctx);
+  const userId = ctx.from.id;
+  const granted = await payments.checkNow(userId).catch(() => []);
+
+  if (granted.length === 0) {
+    const invoice = pendingInvoiceOf(state);
+    const note = invoice
+      ? 'Оплаты пока не вижу. Если только что заплатил — подожди полминуты и нажми ещё раз.'
+      : 'Счёт истёк. Создай новый.';
+
+    await editMenu(ctx, formatHintHtml(BUY_LABEL, note), buyKeyboard(invoice));
+    return;
+  }
+
+  state.cryptoInvoice = null;
+  userState.set(ctx.from.id, state);
+
+  for (const item of granted) {
+    await access.extendRole(item.userId, item.role, item.days, `crypto:${item.invoiceId}`);
+  }
+
+  await showAccount(ctx);
+});
+
 
 bot.action('access_admin', async (ctx) => {
   await ctx.answerCbQuery();
@@ -6462,14 +6576,43 @@ async function shutdown(signal) {
   process.exit(0);
 }
 
+// Оплата прошла: продлеваем доступ и говорим об этом в чат. Счёт помечен выданным ещё в payments,
+// поэтому повторный опрос или двойное нажатие «Я оплатил» второй раз не продлят.
+async function handlePaidInvoices(granted) {
+  for (const item of granted) {
+    let result;
+
+    try {
+      result = await access.extendRole(item.userId, item.role, item.days, `crypto:${item.invoiceId}`);
+    } catch (error) {
+      console.error(`payments: не смог выдать доступ ${item.userId} за счёт ${item.invoiceId}:`, error);
+      continue;
+    }
+
+    const until = result.until ? formatMoment(result.until) : 'бессрочно';
+    const text = formatHintHtml(
+      BUY_LABEL,
+      `Оплата получена: <b>${escapeHtml(item.title)}</b>.\n` +
+        `Доступ до: <b>${escapeHtml(until)}</b>.\n` +
+        `Счёт <code>${escapeHtml(item.invoiceId)}</code>.`
+    );
+
+    await bot.telegram
+      .sendMessage(item.userId, text, { parse_mode: 'HTML' })
+      .catch((error) => console.warn(`payments: не написал ${item.userId}: ${error.description || error.message}`));
+  }
+}
+
 async function main() {
   await browserPool.init();
   await tracker.load();
   await access.load();
+  await payments.load();
 
   // The poller is started before the Telegram launch on purpose: launch() resolves when long polling is
   // up, and a slow or retrying launch must not hold the tracker back.
   tracker.start(handleTrackerChanges);
+  payments.start(handlePaidInvoices);
 
   await Promise.all(Object.values(photoAssets).map(asset => warmupPhotoAsset(asset))).catch(error => {
     console.warn('Failed to warm up menu photos:', error.message);

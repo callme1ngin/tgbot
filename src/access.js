@@ -179,8 +179,35 @@ async function setRole(userId, role, days, grantedBy) {
   return db.users[id];
 }
 
-async function clearRole(userId) {
+// Продление оплатой: дни добавляются к живому сроку, а не начинают отсчёт заново — иначе
+// повторная покупка съедала бы остаток. Роль не понижается: если у человека уже «Чаттер», оплата
+// «Воркера» продлевает «Чаттера».
+async function extendRole(userId, role, days, grantedBy) {
   const id = String(userId);
+  const current = roleOf(id);
+  const keepRole = current.role !== ROLE_NONE && level(current.role) >= level(role);
+  const targetRole = keepRole ? current.role : role;
+
+  if (keepRole && current.forever) {
+    return { role: targetRole, until: null, extended: false };
+  }
+
+  const base = keepRole && current.until ? Math.max(Number(current.until), now()) : now();
+  const until = days ? base + Number(days) * DAY : null;
+
+  db.users[id] = {
+    role: targetRole,
+    until,
+    grantedBy: String(grantedBy || ''),
+    grantedAt: now()
+  };
+
+  await save();
+
+  return { role: targetRole, until, extended: true };
+}
+
+async function clearRole(userId) {  const id = String(userId);
 
   if (!db.users[id]) {
     return false;
@@ -326,6 +353,7 @@ module.exports = {
   stored,
   isEnvAdmin,
   setRole,
+  extendRole,
   clearRole,
   createPromo,
   revokePromo,

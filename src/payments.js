@@ -1,0 +1,346 @@
+// src/payments.js — оплата подписки через Crypto Pay (Crypto Bot).
+//
+// Счёт создаётся методом createInvoice, об оплате узнаём опросом getInvoices: вебхук требует
+// публичный HTTPS-адрес, а бот живёт на исходящих запросах, порт наружу не проброшен.
+//
+// Деньги ходят через приложение в @CryptoBot (или @CryptoTestnetBot). Токен — из настроек
+// приложения, кладётся в CRYPTO_PAY_TOKEN. Сеть переключается CRYPTO_PAY_NETWORK.
+const fs = require('fs').promises;
+const path = require('path');
+
+const NETWORK = String(process.env.CRYPTO_PAY_NETWORK || 'testnet').toLowerCase() === 'mainnet'
+  ? 'mainnet'
+  : 'testnet';
+const API_BASE = NETWORK === 'mainnet' ? 'https://pay.crypt.bot/api' : 'https://testnet-pay.crypt.bot/api';
+const POLL_MS = Number(process.env.CRYPTO_PAY_POLL_MS || 15000);
+const REQUEST_TIMEOUT_MS = Number(process.env.CRYPTO_PAY_TIMEOUT_MS || 15000);
+const DATA_DIR = process.env.PAYMENTS_DATA_DIR || path.join(__dirname, '..', 'data');
+const DATA_FILE = path.join(DATA_DIR, 'payments.json');
+
+// Счёт живёт час: за это время его либо оплачивают, либо он истекает и мы не держим мусор.
+const INVOICE_TTL_SECONDS = Number(process.env.CRYPTO_PAY_INVOICE_TTL || 3600);
+
+// Единственный тариф: роль воркера на 30 дней за 5 долларов. Цена в фиате — платить можно любой
+// криптой, Crypto Pay посчитает по курсу.
+const TARIFFS = {
+  worker30: {
+    role: 'worker',
+    days: 30,
+    amount: '5',
+    fiat: 'USD',
+    title: 'Воркер · 30 дней',
+    description: 'Доступ к отрисовкам на 30 дней'
+  }
+};
+
+let db = { invoices: {} };
+let writeChain = Promise.resolve();
+let timer = null;
+let busy = false;
+let lastPollAt = 0;
+let lastError = '';
+let lastGranted = 0;
+
+function token() {
+  return String(process.env.CRYPTO_PAY_TOKEN || '').trim();
+}
+
+function now() {
+  return Math.floor(Date.now() / 1000);
+}
+
+function emptyDb() {
+  return { invoices: {} };
+}
+
+function tariffOf(key) {
+  return TARIFFS[String(key || '')] || null;
+}
+
+function listTariffs() {
+  return Object.entries(TARIFFS).map(([key, value]) => ({ key, ...value }));
+}
+
+async function load() {
+  try {
+    const raw = await fs.readFile(DATA_FILE, 'utf8');
+    const parsed = JSON.parse(raw);
+
+    db = {
+      invoices: parsed && typeof parsed.invoices === 'object' && parsed.invoices ? parsed.invoices : {}
+    };
+  } catch (error) {
+    if (error.code !== 'ENOENT') {
+      // Битый файл откладываем рядом: молча потерять оплаченные счета хуже, чем завести новый.
+      await fs.mkdir(DATA_DIR, { recursive: true }).catch(() => {});
+      await fs.rename(DATA_FILE, `${DATA_FILE}.broken-${Date.now()}`).catch(() => {});
+      console.warn(`payments: state file unreadable (${error.message}), started empty`);
+    }
+
+    db = emptyDb();
+  }
+
+  return db;
+}
+
+function save() {
+  const snapshot = JSON.stringify(db, null, 2);
+
+  writeChain = writeChain
+    .catch(() => {})
+    .then(async () => {
+      await fs.mkdir(DATA_DIR, { recursive: true });
+      const tmp = `${DATA_FILE}.tmp`;
+      await fs.writeFile(tmp, snapshot, 'utf8');
+      await fs.rename(tmp, DATA_FILE);
+    })
+    .catch((error) => {
+      console.warn(`payments: save failed (${error.message})`);
+    });
+
+  return writeChain;
+}
+
+// Один вызов API. Ошибка разбирается в понятный текст: Crypto Pay отвечает { ok: false, error }.
+async function api(method, params = {}) {
+  if (!token()) {
+    throw new Error('CRYPTO_PAY_TOKEN is not set');
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
+  try {
+    const response = await fetch(`${API_BASE}/${method}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Crypto-Pay-API-Token': token()
+      },
+      body: JSON.stringify(params),
+      signal: controller.signal
+    });
+
+    const text = await response.text();
+    let payload = null;
+
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      throw new Error(`${method}: ответ не JSON (HTTP ${response.status})`);
+    }
+
+    if (!payload || payload.ok !== true) {
+      throw new Error(`${method}: ${payload?.error?.name || 'error'} ${payload?.error?.code || response.status}`);
+    }
+
+    return payload.result;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+// Счёт под тариф. payload несёт, кому и что продали — по нему сверяем оплату с нашей записью.
+async function createInvoice(userId, tariffKey) {
+  const tariff = tariffOf(tariffKey);
+
+  if (!tariff) {
+    return { ok: false, reason: 'tariff' };
+  }
+
+  const id = String(userId);
+  const payload = `cp:${id}:${tariffKey}`;
+
+  let invoice;
+
+  try {
+    invoice = await api('createInvoice', {
+      currency_type: 'fiat',
+      fiat: tariff.fiat,
+      amount: tariff.amount,
+      description: tariff.description,
+      payload,
+      expires_in: INVOICE_TTL_SECONDS,
+      swap_to: 'USDT'
+    });
+  } catch (error) {
+    console.warn(`payments: createInvoice failed (${error.message})`);
+    return { ok: false, reason: 'api', error: error.message };
+  }
+
+  const invoiceId = String(invoice.invoice_id);
+
+  db.invoices[invoiceId] = {
+    userId: id,
+    tariff: tariffKey,
+    amount: String(invoice.amount || tariff.amount),
+    fiat: String(invoice.fiat || tariff.fiat),
+    status: String(invoice.status || 'active'),
+    createdAt: now(),
+    credited: false
+  };
+
+  await save();
+
+  return {
+    ok: true,
+    invoiceId,
+    url: invoice.bot_invoice_url || invoice.mini_app_invoice_url || invoice.web_app_invoice_url || '',
+    amount: tariff.amount,
+    fiat: tariff.fiat,
+    title: tariff.title,
+    expiresAt: now() + INVOICE_TTL_SECONDS
+  };
+}
+
+// Один проход: спрашиваем оплаченные счета и отмечаем те, что наши и ещё не выданы.
+//
+// Замок важнее, чем кажется: «Я оплатил» и плановый опрос могут прийти одновременно, оба увидят
+// credited=false и оба продлят подписку. Второй вызов в это время просто ничего не делает.
+async function pollOnce() {
+  if (!token() || busy) {
+    return [];
+  }
+
+  busy = true;
+
+  try {
+    return await collectPaid();
+  } finally {
+    busy = false;
+  }
+}
+
+async function collectPaid() {
+  const result = await api('getInvoices', { status: 'paid', count: 100 });
+  const invoices = Array.isArray(result?.items) ? result.items : [];
+  const granted = [];
+
+  for (const invoice of invoices) {
+    const invoiceId = String(invoice.invoice_id || '');
+    const entry = db.invoices[invoiceId];
+
+    // Чужой счёт, потерянная запись или уже выданный — пропускаем. Повторный опрос не должен
+    // продлевать подписку второй раз.
+    if (!entry || entry.credited) {
+      continue;
+    }
+
+    const tariff = tariffOf(entry.tariff);
+
+    if (!tariff) {
+      console.warn(`payments: invoice ${invoiceId} has unknown tariff ${entry.tariff}`);
+      continue;
+    }
+
+    entry.credited = true;
+    entry.status = 'paid';
+    entry.paidAt = now();
+    entry.paidAsset = String(invoice.paid_asset || invoice.asset || '');
+    entry.paidAmount = String(invoice.paid_amount || invoice.amount || '');
+
+    granted.push({
+      invoiceId,
+      userId: entry.userId,
+      tariff: entry.tariff,
+      role: tariff.role,
+      days: tariff.days,
+      title: tariff.title,
+      paidAsset: entry.paidAsset,
+      paidAmount: entry.paidAmount
+    });
+  }
+
+  if (granted.length > 0) {
+    await save();
+  }
+
+  return granted;
+}
+
+// Пользователь ждёт оплату прямо сейчас: опрашиваем без ожидания цикла.
+async function checkNow(userId) {
+  const id = String(userId);
+  const granted = await pollOnce().catch((error) => {
+    console.warn(`payments: check failed (${error.message})`);
+    return [];
+  });
+
+  return granted.filter((item) => item.userId === id);
+}
+
+function start(onPaid) {
+  if (!token()) {
+    console.warn('payments: CRYPTO_PAY_TOKEN is not set, payments are off');
+    return false;
+  }
+
+  if (timer) {
+    return true;
+  }
+
+  const tick = async () => {
+    if (busy) {
+      return;
+    }
+
+    try {
+      const granted = await pollOnce();
+
+      lastPollAt = now();
+      lastError = '';
+      lastGranted = granted.length;
+
+      if (granted.length > 0 && typeof onPaid === 'function') {
+        await onPaid(granted);
+      }
+    } catch (error) {
+      lastError = String(error?.message || error);
+      console.warn(`payments: poll failed (${lastError})`);
+    }
+  };
+
+  timer = setInterval(tick, POLL_MS);
+  console.log(`payments: ${NETWORK}, опрос каждые ${POLL_MS} ms, тарифов ${Object.keys(TARIFFS).length}`);
+  tick();
+
+  return true;
+}
+
+function status() {
+  const invoices = Object.values(db.invoices);
+
+  return {
+    network: NETWORK,
+    enabled: Boolean(token()),
+    invoices: invoices.length,
+    credited: invoices.filter((item) => item.credited).length,
+    intervalMs: POLL_MS,
+    lastPollAt,
+    lastGranted,
+    lastError
+  };
+}
+
+function stop() {
+  if (timer) {
+    clearInterval(timer);
+    timer = null;
+  }
+}
+
+module.exports = {
+  NETWORK,
+  POLL_MS,
+  TARIFFS,
+  load,
+  save,
+  listTariffs,
+  tariffOf,
+  createInvoice,
+  pollOnce,
+  checkNow,
+  status,
+  start,
+  stop
+};
