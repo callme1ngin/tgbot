@@ -16,8 +16,8 @@ const ID_SIZE = Number(process.env.D2_LOBBY_ID_SIZE || 17.5);
 const ID_SPACING = Number(process.env.D2_LOBBY_ID_SPACING ?? 0.6);
 // Сужение глифов, обводка и размытие: под скриншот, а не под чистый текст.
 const ID_SQUEEZE = Number(process.env.D2_LOBBY_ID_SQUEEZE ?? 0.9);
-const ID_BLUR = Number(process.env.D2_LOBBY_ID_BLUR ?? 0.7);
-const ID_STROKE = Number(process.env.D2_LOBBY_ID_STROKE ?? 0.05);
+const ID_BLUR = Number(process.env.D2_LOBBY_ID_BLUR ?? 0);
+const ID_STROKE = Number(process.env.D2_LOBBY_ID_STROKE ?? 0);
 const ID_COLOR = process.env.D2_LOBBY_ID_COLOR || '#fbfcfe';
 
 // Затемнение лобби: вшитые элементы на скриншоте притушены настолько, что от белого остаётся ~17%.
@@ -194,51 +194,94 @@ const html = `<!DOCTYPE html>
     target.restore();
   }
 
-  // Номер: сужение, обводка и мягкие края. Фон кадра — скриншот 1536×864, растянутый до 1919, и в нём
-  // всё мягкое; резкий текст рядом читается как вставка. Обводка держит плотный штрих, размытие
-  // смягчает контур — по отдельности каждое средство даёт либо мыло, либо «наклейку».
+  // Номер рисуется в «родном» масштабе кадра и растягивается вместе с ним.
+  //
+  // Фон — скриншот 1536×864, растянутый до 1919×1079 (множитель 1.25). Его мягкость не от размытия,
+  // а именно от растяжения: пиксели интерполируются билинейно. Текст, нарисованный сразу в 1919,
+  // рядом с таким фоном всегда выглядит вклеенным — он единственный резкий элемент в кадре.
+  // Поэтому цифры рисуются на слое в масштабе 1536 и растягиваются тем же множителем.
+  const ID_NATIVE_WIDTH = 1536;
+  const ID_UPSCALE = 1919 / ID_NATIVE_WIDTH;
+
   function drawFriendId(target) {
-    target.save();
-    target.font = '400 ' + FRIEND_ID_SIZE + 'px "D2 Name", Arial, Helvetica, sans-serif';
-    target.textAlign = 'left';
-    target.textBaseline = 'alphabetic';
-    target.fillStyle = FRIEND_ID_COLOR;
-
-    if ('letterSpacing' in target) {
-      target.letterSpacing = '0px';
-    }
-
-    if (FRIEND_ID_BLUR > 0 && 'filter' in target) {
-      target.filter = 'blur(' + FRIEND_ID_BLUR + 'px)';
-    }
-
-    if (FRIEND_ID_STROKE > 0) {
-      target.strokeStyle = FRIEND_ID_COLOR;
-      target.lineWidth = FRIEND_ID_STROKE;
-      target.lineJoin = 'round';
-    }
-
-    // Сужение по горизонтали вокруг начала строки: глифы уже, шаг при этом остаётся своим.
+    const font = '400 ' + FRIEND_ID_SIZE + 'px "D2 Name", Arial, Helvetica, sans-serif';
     const x0 = FRIEND_ID_BOX.x;
     const baseline = Math.round(FRIEND_ID_BOX.baseline);
 
-    target.translate(x0, 0);
-    target.scale(FRIEND_ID_SQUEEZE, 1);
-    target.translate(-x0, 0);
+    // Промежуточный холст в 1× — только чтобы измерить строку.
+    const probe = document.createElement('canvas').getContext('2d');
+    probe.font = font;
+    probe.textAlign = 'left';
+    probe.textBaseline = 'alphabetic';
 
-    let position = x0;
+    let width = 0;
+
+    for (const digit of FRIEND_ID) {
+      width += probe.measureText(digit).width * FRIEND_ID_SQUEEZE + FRIEND_ID_SPACING;
+    }
+
+    width = Math.max(1, width - FRIEND_ID_SPACING);
+    const ascent = Math.ceil(probe.measureText('0').actualBoundingBoxAscent || FRIEND_ID_SIZE);
+    const descent = Math.ceil(probe.measureText('0').actualBoundingBoxDescent || FRIEND_ID_SIZE * 0.3);
+
+    const pad = 4;
+    const boxWidth = Math.ceil(width) + pad * 2;
+    const boxHeight = ascent + descent + pad * 2;
+
+    // Слой в масштабе 1536: всё рисуется уменьшенным в ID_UPSCALE раз.
+    const layer = document.createElement('canvas');
+    layer.width = Math.max(1, Math.ceil(boxWidth / ID_UPSCALE));
+    layer.height = Math.max(1, Math.ceil(boxHeight / ID_UPSCALE));
+
+    const ctx = layer.getContext('2d');
+    ctx.scale(1 / ID_UPSCALE, 1 / ID_UPSCALE);
+    ctx.font = font;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = FRIEND_ID_COLOR;
+
+    if (FRIEND_ID_BLUR > 0 && 'filter' in ctx) {
+      ctx.filter = 'blur(' + FRIEND_ID_BLUR + 'px)';
+    }
+
+    if (FRIEND_ID_STROKE > 0) {
+      ctx.strokeStyle = FRIEND_ID_COLOR;
+      ctx.lineWidth = FRIEND_ID_STROKE;
+      ctx.lineJoin = 'round';
+    }
+
+    // Сужение и шаг — в координатах слоя.
+    const originX = pad;
+
+    ctx.translate(originX, 0);
+    ctx.scale(FRIEND_ID_SQUEEZE, 1);
+    ctx.translate(-originX, 0);
+
+    let position = originX;
+    const textBaseline = pad + ascent;
 
     for (const digit of FRIEND_ID) {
       if (FRIEND_ID_STROKE > 0) {
-        target.strokeText(digit, Math.round(position), baseline);
+        ctx.strokeText(digit, position, textBaseline);
       }
 
-      target.fillText(digit, Math.round(position), baseline);
+      ctx.fillText(digit, position, textBaseline);
 
       // Шаг считается по суженной ширине: иначе глифы худеют, а промежутки между ними растут.
-      position += target.measureText(digit).width * FRIEND_ID_SQUEEZE + FRIEND_ID_SPACING;
+      position += ctx.measureText(digit).width * FRIEND_ID_SQUEEZE + FRIEND_ID_SPACING;
     }
 
+    // Растяжение с той же билинейной интерполяцией, что получил фон.
+    target.save();
+    target.imageSmoothingEnabled = true;
+    target.imageSmoothingQuality = 'low';
+    target.drawImage(
+      layer,
+      Math.round(x0 - pad),
+      Math.round(baseline - ascent - pad),
+      boxWidth,
+      boxHeight
+    );
     target.restore();
   }
 
