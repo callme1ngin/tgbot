@@ -182,6 +182,20 @@ D2_NAME_SIZE=42 D2_NAME_SPACING=1 npm run build:d2
 `assets/d2fakecodelobby_base.png`. Он собирается тем же `renderD2Template`-подходом, но с одной важной
 особенностью: **всё, кроме модалки, затемнено**.
 
+Фон обновляется вместе с клиентом игры. Присланный скриншот почти всегда приходит WebP-ом под
+расширением `.png` и другого размера (последний был `1536×864`), а `scripts/d2-base.js` читает только
+PNG и ждёт кадр `1919×1079`. Поэтому порядок такой:
+
+```bash
+node scripts/webp-to-png.js assets/d2fakecodenew.png assets/d2fakecodelobby.png 1919x1079
+node scripts/d2-base.js assets/d2fakecodelobby.png assets/d2fakecodelobby_base.png lobby
+node scripts/build-d2-lobby-template.js . templates/d2_fake_code_lobby.html
+```
+
+Координаты после замены фона не меняются, если компоновка в клиенте та же: ник, медаль, нижний аватар
+и номер в окне стоят на прежних местах. Проверять всё равно надо — отрендерить один кадр и посмотреть
+на стёртые зоны: если игра сдвинула элементы, `RECTS.lobby` в `d2-base.js` правится по месту.
+
 | элемент | координаты |
 |---|---|
 | аватар слева | `x 40, y 108, 58×58` |
