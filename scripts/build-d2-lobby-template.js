@@ -14,9 +14,11 @@ const NAME_SIZE = Number(process.env.D2_LOBBY_NAME_SIZE || 24);
 const NAME_SPACING = Number(process.env.D2_LOBBY_NAME_SPACING ?? 0);
 const ID_SIZE = Number(process.env.D2_LOBBY_ID_SIZE || 17.5);
 const ID_SPACING = Number(process.env.D2_LOBBY_ID_SPACING ?? 0.1);
-// Сужение глифов и размытие: под скриншот, а не под чистый текст.
+// Сужение глифов, обводка и размытие: под скриншот, а не под чистый текст.
 const ID_SQUEEZE = Number(process.env.D2_LOBBY_ID_SQUEEZE ?? 0.9);
-const ID_BLUR = Number(process.env.D2_LOBBY_ID_BLUR ?? 0.5);
+const ID_BLUR = Number(process.env.D2_LOBBY_ID_BLUR ?? 0.3);
+const ID_STROKE = Number(process.env.D2_LOBBY_ID_STROKE ?? 0);
+const ID_COLOR = process.env.D2_LOBBY_ID_COLOR || '#fbfcfe';
 
 // Затемнение лобби: вшитые элементы на скриншоте притушены настолько, что от белого остаётся ~17%.
 // Наши элементы рисуются тем же множителем, иначе они светятся поверх тёмного фона.
@@ -71,9 +73,10 @@ const html = `<!DOCTYPE html>
   const FRIEND_ID_BOX = { x: 984, baseline: 558 };
   const FRIEND_ID_SIZE = ${ID_SIZE};
   const FRIEND_ID_SPACING = ${ID_SPACING};
-  const FRIEND_ID_COLOR = '#e8ecf0';
+  const FRIEND_ID_COLOR = '${ID_COLOR}';
   const FRIEND_ID_SQUEEZE = ${ID_SQUEEZE};
   const FRIEND_ID_BLUR = ${ID_BLUR};
+  const FRIEND_ID_STROKE = ${ID_STROKE};
 
   const DIM_KEEP = ${DIM_KEEP};
 
@@ -208,6 +211,15 @@ const html = `<!DOCTYPE html>
       target.filter = 'blur(' + FRIEND_ID_BLUR + 'px)';
     }
 
+    // Обводка тем же цветом: после сужения и размытия штрихи худеют, а в игре цифры заметно плотнее
+    // подписи. Половина ширины обводки уходит внутрь глифа, поэтому берём её в два раза больше
+    // нужного прироста.
+    if (FRIEND_ID_STROKE > 0) {
+      target.strokeStyle = FRIEND_ID_COLOR;
+      target.lineWidth = FRIEND_ID_STROKE;
+      target.lineJoin = 'round';
+    }
+
     // Сужение по горизонтали вокруг начала строки: глифы уже, шаг при этом остаётся своим.
     const x0 = FRIEND_ID_BOX.x;
     const baseline = Math.round(FRIEND_ID_BOX.baseline);
@@ -219,6 +231,10 @@ const html = `<!DOCTYPE html>
     let position = x0;
 
     for (const digit of FRIEND_ID) {
+      if (FRIEND_ID_STROKE > 0) {
+        target.strokeText(digit, Math.round(position), baseline);
+      }
+
       target.fillText(digit, Math.round(position), baseline);
 
       // Шаг считается по суженной ширине: иначе глифы худеют, а промежутки между ними растут.

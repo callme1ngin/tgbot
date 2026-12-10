@@ -47,9 +47,10 @@
   const FRIEND_ID_BOX = { x: 984, baseline: 558 };
   const FRIEND_ID_SIZE = 17.5;
   const FRIEND_ID_SPACING = 0.1;
-  const FRIEND_ID_COLOR = '#e8ecf0';
+  const FRIEND_ID_COLOR = '#fbfcfe';
   const FRIEND_ID_SQUEEZE = 0.9;
-  const FRIEND_ID_BLUR = 0.5;
+  const FRIEND_ID_BLUR = 0.3;
+  const FRIEND_ID_STROKE = 0;
 
   const DIM_KEEP = 0.17;
 
@@ -184,6 +185,15 @@
       target.filter = 'blur(' + FRIEND_ID_BLUR + 'px)';
     }
 
+    // Обводка тем же цветом: после сужения и размытия штрихи худеют, а в игре цифры заметно плотнее
+    // подписи. Половина ширины обводки уходит внутрь глифа, поэтому берём её в два раза больше
+    // нужного прироста.
+    if (FRIEND_ID_STROKE > 0) {
+      target.strokeStyle = FRIEND_ID_COLOR;
+      target.lineWidth = FRIEND_ID_STROKE;
+      target.lineJoin = 'round';
+    }
+
     // Сужение по горизонтали вокруг начала строки: глифы уже, шаг при этом остаётся своим.
     const x0 = FRIEND_ID_BOX.x;
     const baseline = Math.round(FRIEND_ID_BOX.baseline);
@@ -195,6 +205,10 @@
     let position = x0;
 
     for (const digit of FRIEND_ID) {
+      if (FRIEND_ID_STROKE > 0) {
+        target.strokeText(digit, Math.round(position), baseline);
+      }
+
       target.fillText(digit, Math.round(position), baseline);
 
       // Шаг считается по суженной ширине: иначе глифы худеют, а промежутки между ними растут.
