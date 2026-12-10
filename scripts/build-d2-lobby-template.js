@@ -12,8 +12,8 @@ const font = fs.readFileSync(path.join(ROOT, 'assets', 'radiance.ttf')).toString
 // Кегль ника и номер в модалке — подбираются по скриншоту, переопределяются переменными окружения.
 const NAME_SIZE = Number(process.env.D2_LOBBY_NAME_SIZE || 24);
 const NAME_SPACING = Number(process.env.D2_LOBBY_NAME_SPACING ?? 0);
-const ID_SIZE = Number(process.env.D2_LOBBY_ID_SIZE || 16.6);
-const ID_SPACING = Number(process.env.D2_LOBBY_ID_SPACING ?? 0.25);
+const ID_SIZE = Number(process.env.D2_LOBBY_ID_SIZE || 17.5);
+const ID_SPACING = Number(process.env.D2_LOBBY_ID_SPACING ?? 0.2);
 
 // Затемнение лобби: вшитые элементы на скриншоте притушены настолько, что от белого остаётся ~17%.
 // Наши элементы рисуются тем же множителем, иначе они светятся поверх тёмного фона.
@@ -62,12 +62,13 @@ const html = `<!DOCTYPE html>
   // topLimit — выше этой линии медаль не поднимается.
   const RANK = { centerX: 357, bottom: 154, height: 52, growDown: 0.9, topLimit: 70 };
 
-  // Номер в модалке — он поверх затемнения, поэтому рисуется в полную силу и белым.
+  // Номер в модалке. Цвет, кегль и начало строки — как у вшитой подписи «Your Friend ID is:»:
+  // номер продолжает фразу, а не спорит с ней. Начало — сразу после двоеточия с пробелом.
   const FRIEND_ID = '595321095';
-  const FRIEND_ID_BOX = { x: 985, baseline: 558 };
+  const FRIEND_ID_BOX = { x: 982, baseline: 558 };
   const FRIEND_ID_SIZE = ${ID_SIZE};
   const FRIEND_ID_SPACING = ${ID_SPACING};
-  const FRIEND_ID_COLOR = '#ffffff';
+  const FRIEND_ID_COLOR = '#eef1f4';
 
   const DIM_KEEP = ${DIM_KEEP};
 

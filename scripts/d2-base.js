@@ -20,7 +20,7 @@ const RECTS = {
     { name: 'ник', x0: 114, y0: 118, x1: 172, y1: 140, left: 111, right: 175, dir: 'h' },
     { name: 'медаль', x0: 322, y0: 93, x1: 392, y1: 157, left: 319, right: 395, dir: 'h' },
     { name: 'нижний аватар', x0: 48, y0: 1002, x1: 89, y1: 1043, left: 45, right: 92, dir: 'h' },
-    { name: 'friend id', x0: 982, y0: 540, x1: 1068, y1: 562, left: 979, right: 1071, dir: 'h' }
+    { name: 'friend id', x0: 984, y0: 540, x1: 1074, y1: 562, top: 537, bottom: 566, dir: 'v' }
   ]
 }[KIND];
 
