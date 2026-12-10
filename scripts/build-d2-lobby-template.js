@@ -13,9 +13,9 @@ const font = fs.readFileSync(path.join(ROOT, 'assets', 'radiance.ttf')).toString
 const NAME_SIZE = Number(process.env.D2_LOBBY_NAME_SIZE || 24);
 const NAME_SPACING = Number(process.env.D2_LOBBY_NAME_SPACING ?? 0);
 const ID_SIZE = Number(process.env.D2_LOBBY_ID_SIZE || 17.5);
-const ID_SPACING = Number(process.env.D2_LOBBY_ID_SPACING ?? 0.6);
+const ID_SPACING = Number(process.env.D2_LOBBY_ID_SPACING ?? 0.35);
 // Сужение глифов, обводка и размытие: под скриншот, а не под чистый текст.
-const ID_SQUEEZE = Number(process.env.D2_LOBBY_ID_SQUEEZE ?? 1);
+const ID_SQUEEZE = Number(process.env.D2_LOBBY_ID_SQUEEZE ?? 0.95);
 const ID_BLUR = Number(process.env.D2_LOBBY_ID_BLUR ?? 0);
 const ID_STROKE = Number(process.env.D2_LOBBY_ID_STROKE ?? 0.08);
 const ID_COLOR = process.env.D2_LOBBY_ID_COLOR || '#ffffff';
