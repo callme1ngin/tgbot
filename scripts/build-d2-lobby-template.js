@@ -13,11 +13,11 @@ const font = fs.readFileSync(path.join(ROOT, 'assets', 'radiance.ttf')).toString
 const NAME_SIZE = Number(process.env.D2_LOBBY_NAME_SIZE || 24);
 const NAME_SPACING = Number(process.env.D2_LOBBY_NAME_SPACING ?? 0);
 const ID_SIZE = Number(process.env.D2_LOBBY_ID_SIZE || 17.5);
-const ID_SPACING = Number(process.env.D2_LOBBY_ID_SPACING ?? 0.1);
+const ID_SPACING = Number(process.env.D2_LOBBY_ID_SPACING ?? 0.6);
 // Сужение глифов, обводка и размытие: под скриншот, а не под чистый текст.
 const ID_SQUEEZE = Number(process.env.D2_LOBBY_ID_SQUEEZE ?? 0.9);
-const ID_BLUR = Number(process.env.D2_LOBBY_ID_BLUR ?? 0.3);
-const ID_STROKE = Number(process.env.D2_LOBBY_ID_STROKE ?? 0);
+const ID_BLUR = Number(process.env.D2_LOBBY_ID_BLUR ?? 0.7);
+const ID_STROKE = Number(process.env.D2_LOBBY_ID_STROKE ?? 0.05);
 const ID_COLOR = process.env.D2_LOBBY_ID_COLOR || '#fbfcfe';
 
 // Затемнение лобби: вшитые элементы на скриншоте притушены настолько, что от белого остаётся ~17%.
@@ -194,8 +194,9 @@ const html = `<!DOCTYPE html>
     target.restore();
   }
 
-  // Номер рисуется с лёгким размытием и суженным по горизонтали: фон кадра — скриншот, растянутый
-  // до 1919 из 1536, и цифры в нём мягкие. Резкий текст рядом с ним читается как вставка.
+  // Номер: сужение, обводка и мягкие края. Фон кадра — скриншот 1536×864, растянутый до 1919, и в нём
+  // всё мягкое; резкий текст рядом читается как вставка. Обводка держит плотный штрих, размытие
+  // смягчает контур — по отдельности каждое средство даёт либо мыло, либо «наклейку».
   function drawFriendId(target) {
     target.save();
     target.font = '400 ' + FRIEND_ID_SIZE + 'px "D2 Name", Arial, Helvetica, sans-serif';
@@ -211,9 +212,6 @@ const html = `<!DOCTYPE html>
       target.filter = 'blur(' + FRIEND_ID_BLUR + 'px)';
     }
 
-    // Обводка тем же цветом: после сужения и размытия штрихи худеют, а в игре цифры заметно плотнее
-    // подписи. Половина ширины обводки уходит внутрь глифа, поэтому берём её в два раза больше
-    // нужного прироста.
     if (FRIEND_ID_STROKE > 0) {
       target.strokeStyle = FRIEND_ID_COLOR;
       target.lineWidth = FRIEND_ID_STROKE;

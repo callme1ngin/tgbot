@@ -46,11 +46,11 @@
   const FRIEND_ID = '595321095';
   const FRIEND_ID_BOX = { x: 984, baseline: 558 };
   const FRIEND_ID_SIZE = 17.5;
-  const FRIEND_ID_SPACING = 0.1;
+  const FRIEND_ID_SPACING = 0.6;
   const FRIEND_ID_COLOR = '#fbfcfe';
   const FRIEND_ID_SQUEEZE = 0.9;
-  const FRIEND_ID_BLUR = 0.3;
-  const FRIEND_ID_STROKE = 0;
+  const FRIEND_ID_BLUR = 0.7;
+  const FRIEND_ID_STROKE = 0.05;
 
   const DIM_KEEP = 0.17;
 
@@ -168,8 +168,9 @@
     target.restore();
   }
 
-  // Номер рисуется с лёгким размытием и суженным по горизонтали: фон кадра — скриншот, растянутый
-  // до 1919 из 1536, и цифры в нём мягкие. Резкий текст рядом с ним читается как вставка.
+  // Номер: сужение, обводка и мягкие края. Фон кадра — скриншот 1536×864, растянутый до 1919, и в нём
+  // всё мягкое; резкий текст рядом читается как вставка. Обводка держит плотный штрих, размытие
+  // смягчает контур — по отдельности каждое средство даёт либо мыло, либо «наклейку».
   function drawFriendId(target) {
     target.save();
     target.font = '400 ' + FRIEND_ID_SIZE + 'px "D2 Name", Arial, Helvetica, sans-serif';
@@ -185,9 +186,6 @@
       target.filter = 'blur(' + FRIEND_ID_BLUR + 'px)';
     }
 
-    // Обводка тем же цветом: после сужения и размытия штрихи худеют, а в игре цифры заметно плотнее
-    // подписи. Половина ширины обводки уходит внутрь глифа, поэтому берём её в два раза больше
-    // нужного прироста.
     if (FRIEND_ID_STROKE > 0) {
       target.strokeStyle = FRIEND_ID_COLOR;
       target.lineWidth = FRIEND_ID_STROKE;
