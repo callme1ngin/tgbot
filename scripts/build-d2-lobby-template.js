@@ -13,7 +13,10 @@ const font = fs.readFileSync(path.join(ROOT, 'assets', 'radiance.ttf')).toString
 const NAME_SIZE = Number(process.env.D2_LOBBY_NAME_SIZE || 24);
 const NAME_SPACING = Number(process.env.D2_LOBBY_NAME_SPACING ?? 0);
 const ID_SIZE = Number(process.env.D2_LOBBY_ID_SIZE || 17.5);
-const ID_SPACING = Number(process.env.D2_LOBBY_ID_SPACING ?? 0.2);
+const ID_SPACING = Number(process.env.D2_LOBBY_ID_SPACING ?? 0.1);
+// Сужение глифов и размытие: под скриншот, а не под чистый текст.
+const ID_SQUEEZE = Number(process.env.D2_LOBBY_ID_SQUEEZE ?? 0.9);
+const ID_BLUR = Number(process.env.D2_LOBBY_ID_BLUR ?? 0.5);
 
 // Затемнение лобби: вшитые элементы на скриншоте притушены настолько, что от белого остаётся ~17%.
 // Наши элементы рисуются тем же множителем, иначе они светятся поверх тёмного фона.
@@ -65,10 +68,12 @@ const html = `<!DOCTYPE html>
   // Номер в модалке. Цвет, кегль и начало строки — как у вшитой подписи «Your Friend ID is:»:
   // номер продолжает фразу, а не спорит с ней. Начало — сразу после двоеточия с пробелом.
   const FRIEND_ID = '595321095';
-  const FRIEND_ID_BOX = { x: 982, baseline: 558 };
+  const FRIEND_ID_BOX = { x: 984, baseline: 558 };
   const FRIEND_ID_SIZE = ${ID_SIZE};
   const FRIEND_ID_SPACING = ${ID_SPACING};
-  const FRIEND_ID_COLOR = '#eef1f4';
+  const FRIEND_ID_COLOR = '#e8ecf0';
+  const FRIEND_ID_SQUEEZE = ${ID_SQUEEZE};
+  const FRIEND_ID_BLUR = ${ID_BLUR};
 
   const DIM_KEEP = ${DIM_KEEP};
 
@@ -186,6 +191,8 @@ const html = `<!DOCTYPE html>
     target.restore();
   }
 
+  // Номер рисуется с лёгким размытием и суженным по горизонтали: фон кадра — скриншот, растянутый
+  // до 1919 из 1536, и цифры в нём мягкие. Резкий текст рядом с ним читается как вставка.
   function drawFriendId(target) {
     target.save();
     target.font = '400 ' + FRIEND_ID_SIZE + 'px "D2 Name", Arial, Helvetica, sans-serif';
@@ -197,12 +204,25 @@ const html = `<!DOCTYPE html>
       target.letterSpacing = '0px';
     }
 
+    if (FRIEND_ID_BLUR > 0 && 'filter' in target) {
+      target.filter = 'blur(' + FRIEND_ID_BLUR + 'px)';
+    }
+
+    // Сужение по горизонтали вокруг начала строки: глифы уже, шаг при этом остаётся своим.
+    const x0 = FRIEND_ID_BOX.x;
     const baseline = Math.round(FRIEND_ID_BOX.baseline);
-    let position = FRIEND_ID_BOX.x;
+
+    target.translate(x0, 0);
+    target.scale(FRIEND_ID_SQUEEZE, 1);
+    target.translate(-x0, 0);
+
+    let position = x0;
 
     for (const digit of FRIEND_ID) {
       target.fillText(digit, Math.round(position), baseline);
-      position += target.measureText(digit).width + FRIEND_ID_SPACING;
+
+      // Шаг считается по суженной ширине: иначе глифы худеют, а промежутки между ними растут.
+      position += target.measureText(digit).width * FRIEND_ID_SQUEEZE + FRIEND_ID_SPACING;
     }
 
     target.restore();
