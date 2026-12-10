@@ -178,7 +178,7 @@ const FULL_PAGE_MAX_BYTES = 9.5 * 1024 * 1024;
 // доезжает в 67 px вместо 100. Файлами качество сохраняется полностью, но в чате это карточки, а не
 // картинки, поэтому отправляем фото. Кому нужен полный размер — D2_SEND_AS_FILES=1.
 const D2_SEND_AS_FILES = String(process.env.D2_SEND_AS_FILES ?? '0') === '1';
-const SCREENSHOT_CACHE_VERSION = 'd2-lobby-idnative-v90';
+const SCREENSHOT_CACHE_VERSION = 'd2-lobby-idwide-v91';
 // Сколько ждём сборку одного экрана и отдельно второй кадр. Первое — чтобы оператор не смотрел на
 // «Собираю страницу…» бесконечно, второе — чтобы сбой второго кадра не съедал весь результат.
 const OWN_FRIENDLINK_TIMEOUT_MS = Number(process.env.OWN_FRIENDLINK_TIMEOUT_MS || 90000);

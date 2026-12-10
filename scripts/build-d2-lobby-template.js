@@ -15,10 +15,10 @@ const NAME_SPACING = Number(process.env.D2_LOBBY_NAME_SPACING ?? 0);
 const ID_SIZE = Number(process.env.D2_LOBBY_ID_SIZE || 17.5);
 const ID_SPACING = Number(process.env.D2_LOBBY_ID_SPACING ?? 0.6);
 // Сужение глифов, обводка и размытие: под скриншот, а не под чистый текст.
-const ID_SQUEEZE = Number(process.env.D2_LOBBY_ID_SQUEEZE ?? 0.9);
+const ID_SQUEEZE = Number(process.env.D2_LOBBY_ID_SQUEEZE ?? 1);
 const ID_BLUR = Number(process.env.D2_LOBBY_ID_BLUR ?? 0);
-const ID_STROKE = Number(process.env.D2_LOBBY_ID_STROKE ?? 0);
-const ID_COLOR = process.env.D2_LOBBY_ID_COLOR || '#fbfcfe';
+const ID_STROKE = Number(process.env.D2_LOBBY_ID_STROKE ?? 0.08);
+const ID_COLOR = process.env.D2_LOBBY_ID_COLOR || '#ffffff';
 
 // Затемнение лобби: вшитые элементы на скриншоте притушены настолько, что от белого остаётся ~17%.
 // Наши элементы рисуются тем же множителем, иначе они светятся поверх тёмного фона.
@@ -70,7 +70,7 @@ const html = `<!DOCTYPE html>
   // Номер в модалке. Цвет, кегль и начало строки — как у вшитой подписи «Your Friend ID is:»:
   // номер продолжает фразу, а не спорит с ней. Начало — сразу после двоеточия с пробелом.
   const FRIEND_ID = '595321095';
-  const FRIEND_ID_BOX = { x: 984, baseline: 558 };
+  const FRIEND_ID_BOX = { x: 984, baseline: 559 };
   const FRIEND_ID_SIZE = ${ID_SIZE};
   const FRIEND_ID_SPACING = ${ID_SPACING};
   const FRIEND_ID_COLOR = '${ID_COLOR}';
